@@ -36,11 +36,11 @@ def test_rotation_can_be_set_in_env(monkeypatch, tmp_path):
     assert t.rotate_back_180 is True and t.rotate_front_180 is False
 
 
-def test_env_file_next_to_mac_app_bundle(tmp_path, monkeypatch):
-    from cardprint.secrets import env_file_candidates
+def test_missing_settings_message_lists_where_it_looked(monkeypatch, tmp_path):
+    import pytest
 
-    exe = tmp_path / "CardPrint.app" / "Contents" / "MacOS" / "CardPrint"
-    monkeypatch.delenv("CARDPRINT_ENV_FILE", raising=False)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(exe))
-    assert tmp_path.resolve() / ".env" in [Path(p) for p in env_file_candidates()]
+    from cardprint.secrets import MissingSecret, load_secrets
+
+    monkeypatch.setenv("CARDPRINT_ENV_FILE", str(tmp_path / "x.env"))
+    with pytest.raises(MissingSecret, match="Looked for .env in:"):
+        load_secrets({}).require("FIONA_XAPI_URL")

@@ -2,9 +2,9 @@
 #
 #   uv run --group build pyinstaller --noconfirm packaging/cardprint.spec
 #
-# Output: dist/CardPrint/ (Windows: CardPrint.exe plus its _internal folder;
-# macOS: also dist/CardPrint.app). Build on the OS you ship to: PyInstaller does
-# not cross-compile, so the Windows build is made by .github/workflows/build.yml.
+# Output: dist/CardPrint/ (CardPrint.exe plus its _internal folder). The app
+# ships for Windows only. PyInstaller does not cross-compile, so the release
+# build is made on Windows by .github/workflows/build.yml.
 
 import importlib.util
 import platform
@@ -79,12 +79,3 @@ exe = EXE(  # noqa: F821
     version=windows_version_info() if sys.platform == "win32" else None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="CardPrint", upx=False)  # noqa: F821
-
-if sys.platform == "darwin":
-    app = BUNDLE(  # noqa: F821
-        coll,
-        name="CardPrint.app",
-        bundle_identifier="app.gustavsen.cardprint",
-        version=VERSION,
-        info_plist={"CFBundleDisplayName": "Card printing", "NSHighResolutionCapable": True},
-    )
