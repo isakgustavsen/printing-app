@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -169,7 +171,7 @@ class MainWindow(QMainWindow):
         # right: preview + details
         self.preview = QLabel("Select a person to preview their card", alignment=Qt.AlignCenter)
         self.show_print = QCheckBox("Show only what is printed")
-        self.show_print.setToolTip("The cards are pre-printed: only the name, QR code and ticket code are printed on them")
+        self.show_print.setToolTip("The cards are pre-printed: only the name, QR code and code are printed on them")
         self.show_print.setVisible(self.service.template.preprinted)
         self.show_print.toggled.connect(lambda _: self.prepared and self._show_card(self.prepared.card))
         self.preview.setMinimumSize(420, 420)
@@ -349,9 +351,8 @@ class MainWindow(QMainWindow):
         elif t.uses_photo and prepared.photo_error:
             warnings.append(f"Photo could not be downloaded: {prepared.photo_error}")
         if not h.qr_code:
-            warnings.append("No QR code / badge code in Fiona.")
-        if t.back_code_box and not h.voucher_code:
-            warnings.append("No ticket code (voucher code) in Fiona.")
+            source = "voucher code" if h.kind is PersonKind.VOLUNTEER else "badge code"
+            warnings.append(f"No {source} in Fiona: the back (QR code and code) will be blank.")
         if h.kind is PersonKind.ACCREDITATION:
             if not h.badges:
                 warnings.append("No badge on this accreditation in Fiona.")
@@ -522,9 +523,50 @@ def load_template() -> CardTemplate:
     return CardTemplate.bundled(DEFAULT_TEMPLATE)
 
 
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("cardprint")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _setup_logging() -> Path:
+    """Log to cardprint.log in the app data folder, and show unexpected errors instead of dying silently."""
+    log_path = data_dir() / "cardprint.log"
+    logging.basicConfig(filename=log_path, level=logging.INFO, encoding="utf-8",
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request is too much
+
+    def excepthook(exc_type, exc, tb):
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        logging.getLogger("cardprint").error("Unhandled error:\n%s", text)
+        if QApplication.instance() is not None:
+            QMessageBox.critical(None, "Card printing: unexpected error",
+                                 f"{exc_type.__name__}: {exc}\n\nDetails are in {log_path}")
+
+    sys.excepthook = excepthook
+    return log_path
+
+
 def main(argv: list[str] | None = None) -> int:
-    app = QApplication(argv if argv is not None else sys.argv)
+    argv = list(argv if argv is not None else sys.argv)
+    if "--version" in argv[1:]:
+        print(_version())
+        return 0
+    if "--self-test" in argv[1:]:
+        i = argv.index("--self-test")
+        report = argv[i + 1] if i + 1 < len(argv) else "self-test.json"
+        from .selftest import run
+
+        return run(report)
+
+    _setup_logging()
+    logging.getLogger("cardprint").info("Starting cardprint %s", _version())
+    app = QApplication(argv)
     app.setApplicationName("Card printing")
+    app.setApplicationVersion(_version())
 
     startup_error = None
     fiona: FionaClient | None = None

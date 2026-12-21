@@ -33,7 +33,7 @@ image per badge type) and prints into their blank boxes::
 Boxes are [left, top, right, bottom] in pixels on the face at 300 DPI (front
 648x1016 portrait, back 1016x648 landscape). With ``preprinted`` the cards
 already carry the artwork: it is shown in the preview, and only the name, QR
-code and ticket code are printed. ``scripts/extract_artwork.py`` makes the
+code and its text are printed. ``scripts/extract_artwork.py`` makes the
 images and measures the boxes from a print-ready PDF.
 """
 
@@ -90,7 +90,7 @@ class CardTemplate:
     volunteer_design: str | None = None  # designs key for volunteers whose badge type has no design
     front_box: Box | None = None  # name, title and company go here
     back_qr_box: Box | None = None
-    back_code_box: Box | None = None  # ticket (voucher) code
+    back_code_box: Box | None = None  # the code as text (CardHolder.ref_code)
     text_color: str = "#000000"
     # Printed faces are 1016x648 landscape; portrait fronts are turned 90° anticlockwise.
     # Turn a face another 180° if it comes out upside down on the pre-printed cards.

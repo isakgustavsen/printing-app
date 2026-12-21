@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .models import AccreditationBadge, Attachment, CardHolder, PersonKind, PersonRef, Source, _get
+from .models import AccreditationBadge, Attachment, CardHolder, PersonKind, PersonRef, Source, _get, primary_badge
 
 
 class FionaError(Exception):
@@ -142,6 +142,12 @@ class FionaClient:
         items = self._get_json(f"/accreditation/{_seg(accreditation_id)}/badges")
         return [AccreditationBadge.parse(i) for i in items]
 
+    def get_accreditation_badge(self, accreditation_id: str, badge_id: str) -> AccreditationBadge:
+        """One badge ("Badge on id"), with its Code (QR code and printed code) and VoucherCode."""
+        return AccreditationBadge.parse(
+            self._get_json(f"/accreditation/{_seg(accreditation_id)}/badge/{_seg(badge_id)}")
+        )
+
     def get_person(self, person_id: str) -> dict[str, Any]:
         return self._get_json(f"/person/{_seg(person_id)}")
 
@@ -151,7 +157,18 @@ class FionaClient:
         if kind is PersonKind.VOLUNTEER:
             return CardHolder.from_volunteer(self.get_volunteer(pid))
         data = self.get_accreditation(pid)
-        return CardHolder.from_accreditation(data, self.get_accreditation_badges(pid))
+        badges = self.get_accreditation_badges(pid)
+        primary = primary_badge(badges)
+        if primary is not None:
+            # The codes on the card come from the badge itself ("Badge on id").
+            # If that request fails, the list entry has the same fields.
+            try:
+                fresh = self.get_accreditation_badge(pid, primary.id)
+            except FionaError:
+                fresh = None
+            if fresh is not None:
+                badges = [fresh if b is primary else b for b in badges]
+        return CardHolder.from_accreditation(data, badges)
 
     # -- photos -------------------------------------------------------------
 

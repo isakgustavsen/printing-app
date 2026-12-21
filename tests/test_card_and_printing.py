@@ -246,7 +246,7 @@ def test_tiff_unknown_badge_still_renders(tiff):
 def test_tiff_preprinted_prints_only_inside_the_boxes(tiff):
     h = holder(kind=PersonKind.ACCREDITATION, name="Ingrid Margrethe Johansen-Kristiansen", organisation="Norsk Filminstitutt",
                role="Senior Festival Programmer", badge_type="Industry", qr_code="UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0m",
-               voucher_code="46BJCKPGJ3")
+               ref_code="46BJCKPGJ3")
     card = render_card(h, None, tiff)
     assert card.front.size == (CARD_SHORT, CARD_LONG) and card.back.size == (CARD_LONG, CARD_SHORT)
     # preview has the artwork; the printed faces are white apart from the variable parts
@@ -274,14 +274,14 @@ def test_tiff_front_text_order_and_sizes(tiff):
 
 
 def test_tiff_missing_codes_leave_back_blank(tiff):
-    card = render_card(holder(qr_code=None, voucher_code=None), None, tiff)
+    card = render_card(holder(qr_code=None, ref_code=None), None, tiff)
     assert _dark_bbox(card.print_back) is None
 
 
 def test_rotation_options(tiff):
     from dataclasses import replace as dc_replace
 
-    h = holder(qr_code="Q", voucher_code="CODE")
+    h = holder(qr_code="Q", ref_code="CODE")
     plain = render_card(h, None, tiff).printer_images()
     flipped = render_card(h, None, dc_replace(tiff, rotate_front_180=True, rotate_back_180=True)).printer_images()
     assert flipped[0].tobytes() == plain[0].rotate(180).tobytes()
@@ -324,3 +324,15 @@ def test_service_skips_photo_when_the_card_has_none(tmp_path, tiff):
     h = holder(photo=Attachment(None, None, None, "Image", "tok"))
     prepared = CardService(NoPhoto(h), tiff, PrintLog(tmp_path / "l")).prepare(("x", "y"))
     assert prepared.photo is None and prepared.card.design.name == "Staff"
+
+
+@pytest.mark.parametrize("code", ["46BJCKPGJ3", "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4", "X" * 120])
+def test_long_codes_wrap_inside_the_box_without_cutting(tiff, code):
+    from cardprint.card.render import fit_code
+
+    x0, y0, x1, y1 = tiff.back_code_box
+    lines, font = fit_code(code, tiff.font_bold, x1 - x0 - 20, y1 - y0 - 20)
+    assert "".join(lines) == code
+    card = render_card(holder(qr_code=code, ref_code=code), None, tiff)
+    ink = _dark_bbox(card.print_back.crop((x0, y0, x1, y1)))
+    assert ink and ink[0] > 0 and ink[1] > 0 and ink[2] < x1 - x0 and ink[3] < y1 - y0  # stays in the box

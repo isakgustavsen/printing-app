@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 config.local.*
+
+# PyInstaller output
+/build/
+/dist/

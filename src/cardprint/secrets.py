@@ -26,6 +26,7 @@ Infisical settings (env vars):
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -55,11 +56,16 @@ class SecretProvider(Protocol):
 
 
 def env_file_candidates() -> list[Path]:
-    """Where a .env file is looked for: $CARDPRINT_ENV_FILE, else ./.env, then the app data folder."""
+    """Where a .env file is looked for: $CARDPRINT_ENV_FILE, else ./.env, then next to the
+    packaged app's executable, then the app data folder."""
     explicit = os.environ.get("CARDPRINT_ENV_FILE")
     if explicit:
         return [Path(explicit)]
-    return [Path.cwd() / ".env", Path(user_data_dir("cardprint", appauthor=False)) / ".env"]
+    out = [Path.cwd() / ".env"]
+    if getattr(sys, "frozen", False):  # PyInstaller build: the folder with CardPrint.exe
+        out.append(Path(sys.executable).resolve().parent / ".env")
+    out.append(Path(user_data_dir("cardprint", appauthor=False)) / ".env")
+    return list(dict.fromkeys(out))
 
 
 def read_env_file(path: str | Path) -> dict[str, str]:

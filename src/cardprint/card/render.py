@@ -106,6 +106,29 @@ def fit_label(text: str, font_path: str, max_width: int, one_line: tuple[int, in
     return fit_text(text, font_path, max_width, *two_lines, max_lines=2)
 
 
+def fit_code(
+    code: str, font_path: str, max_width: int, max_height: int, max_size: int = 52, min_size: int = 8
+) -> tuple[list[str], ImageFont.FreeTypeFont]:
+    """Largest size at which a code fits the box, split into even pieces over as many lines as fit.
+
+    Codes have no spaces, so they are broken between characters, never cut off.
+    """
+    code = code.strip()
+    for size in range(max_size, min_size - 1, -2):
+        font = _font(font_path, size)
+        line_h = sum(font.getmetrics())
+        for n in range(1, len(code) + 1):
+            if n * line_h > max_height:
+                break
+            per = -(-len(code) // n)  # ceil
+            lines = [code[i : i + per] for i in range(0, len(code), per)]
+            if all(_text_w(font, ln) <= max_width for ln in lines):
+                return lines, font
+    font = _font(font_path, min_size)
+    per = max(1, max_width // max(1, _text_w(font, "W")))
+    return [code[i : i + per] for i in range(0, len(code), per)], font
+
+
 def _wrap(words: list[str], font: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
     lines: list[str] = []
     cur = ""
@@ -327,17 +350,20 @@ def _draw_back(img: Image.Image, holder: CardHolder, t: CardTemplate) -> None:
         if code.width > side:  # very long data: whole-pixel modules no longer fit
             code = code.resize((side, side), Image.NEAREST)
         img.paste(code, (x0 + (x1 - x0 - code.width) // 2, y0 + (y1 - y0 - code.height) // 2))
-    if t.back_code_box and holder.voucher_code:
+    if t.back_code_box and holder.ref_code:
         x0, y0, x1, y1 = t.back_code_box
-        pad = 16
-        lines, font = fit_text(holder.voucher_code, t.font_bold, x1 - x0 - 2 * pad, 52, 24, max_lines=1)
+        pad = 10
+        lines, font = fit_code(holder.ref_code, t.font_bold, x1 - x0 - 2 * pad, y1 - y0 - 2 * pad)
+        line_h = sum(font.getmetrics())
+        y = (y0 + y1) // 2 - (line_h * len(lines)) // 2 + line_h // 2
         d = ImageDraw.Draw(img)
         for ln in lines:
-            d.text(((x0 + x1) // 2, (y0 + y1) // 2), ln, font=font, fill=color, anchor="mm")
+            d.text(((x0 + x1) // 2, y), ln, font=font, fill=color, anchor="mm")
+            y += line_h
 
 
 def render_artwork(holder: CardHolder, t: CardTemplate) -> RenderedCard:
-    """A card from finished artwork: name, title and company in the front box; QR and ticket code on the back."""
+    """A card from finished artwork: name, title and company in the front box; QR code and printed code on the back."""
     design = t.design_for(holder.badge_type, volunteer=holder.kind is PersonKind.VOLUNTEER)
     front_size = t.size
     back_size = (CARD_LONG, CARD_SHORT)
