@@ -118,7 +118,7 @@ def test_accreditation_card_holder(client):
     assert h.kind is PersonKind.ACCREDITATION
     assert h.organisation == "testbedrijf"
     assert h.badge_type == "Industry badge"  # first approved badge
-    assert h.qr_code == "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4"
+    assert h.ref_code == "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4"  # badge code, not the voucher code
     assert h.voucher_code == "46BJCKPGJ3"
     assert len(h.badges) >= 1
     assert h.photo is not None
@@ -155,3 +155,40 @@ def test_refresh_keeps_good_sources_when_one_fails(calls):
         idx.refresh(c)
         assert idx.errors
         assert idx.search("roland")
+
+
+ACC_ID = "801029f7-8810-4033-ba48-b2fc8c91f392"
+BADGE_ID = "e497ab0a-eddf-479d-a732-4509c1122424"  # the approved badge in the fixture
+
+
+def test_accreditation_codes_come_from_badge_on_id(calls):
+    one = {**EXAMPLES["/accreditation/{accreditationId}/badges"][0], "Code": "FROM-BADGE", "VoucherCode": "V-BADGE"}
+    overrides = {f"/api/accreditation/{ACC_ID}/badge/{BADGE_ID}": httpx.Response(200, json=one)}
+    with FionaClient(BASE, "secret", transport=httpx.MockTransport(make_handler(calls, overrides))) as c:
+        h = c.get_card_holder((PersonKind.ACCREDITATION, ACC_ID))
+    assert (h.ref_code, h.badge_type) == ("FROM-BADGE", "Industry badge")
+    assert any(r.url.path.endswith(f"/badge/{BADGE_ID}") for r in calls)
+
+
+def test_accreditation_falls_back_to_badge_list(calls):
+    overrides = {f"/api/accreditation/{ACC_ID}/badge/{BADGE_ID}": httpx.Response(500)}
+    with FionaClient(BASE, "secret", transport=httpx.MockTransport(make_handler(calls, overrides))) as c:
+        h = c.get_card_holder((PersonKind.ACCREDITATION, ACC_ID))
+    assert h.ref_code == "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4"
+
+
+def test_volunteer_codes(calls):
+    vid = "10ebd43e-9f05-4f82-a04b-db3fee781056"
+    vol = {**EXAMPLES["/volunteer/{volunteerId}"], "VoucherCode": "VOL-VOUCHER", "QrCodeOnBadge": "VOL-QR"}
+    overrides = {f"/api/volunteer/{vid}": httpx.Response(200, json=vol)}
+    with FionaClient(BASE, "secret", transport=httpx.MockTransport(make_handler(calls, overrides))) as c:
+        h = c.get_card_holder((PersonKind.VOLUNTEER, vid))
+    assert (h.qr_code, h.ref_code) == ("VOL-QR", "VOL-VOUCHER")
+
+
+def test_accreditation_qr_is_qr_code_on_badge(calls):
+    acc = {**EXAMPLES["/accreditation/{accreditationId}"], "QrCodeOnBadge": "ACC-QR"}
+    overrides = {f"/api/accreditation/{ACC_ID}": httpx.Response(200, json=acc)}
+    with FionaClient(BASE, "secret", transport=httpx.MockTransport(make_handler(calls, overrides))) as c:
+        h = c.get_card_holder((PersonKind.ACCREDITATION, ACC_ID))
+    assert (h.qr_code, h.ref_code) == ("ACC-QR", "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4")

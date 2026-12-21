@@ -10,37 +10,53 @@ uv run cardprint
 
 You search for a person by name, check the card preview and press **Print card** (or Ctrl+P / Cmd+P).
 
+- **Name:** the name field below the preview is editable, and the card updates as you type. This changes only the printed card, not Fiona. An edited name is highlighted, and **Use Fiona name** puts Fiona's name back. The print log records the name that was printed.
 - **Printers:** the list shows Evolis printers found by the Evolis SDK. It always includes **Save to folder**, which writes the exact bitmaps that would be printed, so you can test without a printer.
 - **Warnings:** the app warns before printing when there is no photo, no QR code, or no approved badge. It asks for confirmation if the person already has a printed card. Every print is recorded in `print-log.jsonl` in the app data folder (`%LOCALAPPDATA%\cardprint` on Windows, `~/Library/Application Support/cardprint` on macOS).
 
 ### Card template
 
-The default card is portrait, with:
+The app uses the **TIFF 2027** template (`src/cardprint/assets/templates/tiff2027/`). The cards are double-sided and **pre-printed** with the festival artwork, one design per badge type:
 
-- a coloured top band showing the event name
-- the photo
-- the name, organisation and role
-- a coloured bottom band with the badge type and QR code
+| Fiona badge type | Card |
+|---|---|
+| AAA, Staff, Press, Guest, Industry, Affiliated | the card of the same name |
+| Parter / Partner | Partner |
+| volunteers (Crew, or no badge type) | Staff |
 
-To customise it, create `template.json` in the app data folder, or point `CARDPRINT_TEMPLATE` at a file:
+The **Card** row in the app says which pre-printed card to load. Only the variable parts are printed, in black:
 
-```json
-{
-  "orientation": "portrait",
-  "event_title": "My Festival 2027",
-  "background": "artwork/front.png",
-  "logo": "artwork/logo.png",
-  "default_color": "#1f2937",
-  "badge_colors": {"crew": "#e4572e", "press": "#2e86ab", "industry badge": "#2e4a86"},
-  "show_qr": true
-}
+- **front:** in the white box, the name on top (largest), then the title (smallest), then the company (a little larger than the title)
+- **back:** the QR code in the large white box and the badge or voucher code as text in the small one (see *Codes on the card* below)
+
+The preview shows the artwork, and **Show only what is printed** shows the exact print output. The app warns if a badge type has no design, or if the code is missing in Fiona.
+
+**Double-sided printing.** On an Evolis printer with the flip (duplex) module, both sides print in one job. A printer without it, such as a single-sided Primacy 2 (which Evolis can upgrade with a duplex activation key), prints in **two passes**: the app prints the front, asks the operator to turn the card over and feed it back in card by card, then prints the back with manual card feeding (`GInputTray=MANUAL`). If the back fails, the operator can retry it or give up. The print log records the card once, after both sides, and records a card whose back was abandoned as not printed. The printer status shows "double-sided" or "single-sided only". Settings:
+
+- `CARDPRINT_MANUAL_DUPLEX=0`: refuse two-sided cards on a single-sided printer instead of using two passes
+- `CARDPRINT_EVOLIS_MANUAL_INPUT`: where the second pass takes the card from, `MANUAL` (default, card by card) or `FEEDER`
+- `CARDPRINT_FOLDER_SINGLE_SIDED=1`: make **Save to folder** act like a single-sided printer, to try the two-pass flow without a printer
+
+Each print logs the printer's model, firmware, `hasFlip` and the duplex and input settings to `cardprint.log`.
+
+**First test print:** print one card of each side on spare stock and check that it lands in the white boxes. If a side comes out upside down, set `"rotate_front_180": true` or `"rotate_back_180": true` in the template. With two passes, the back's orientation also depends on how the card is turned over, so settle on one way and use it every time. On the printing PC, `CARDPRINT_ROTATE_FRONT_180=1` / `CARDPRINT_ROTATE_BACK_180=1` in `.env` do the same without editing the bundled template.
+
+**Changing or replacing the template:** the artwork and box positions come from the designer's print-ready PDF:
+
+```sh
+uv run --with pypdfium2 --with numpy python scripts/extract_artwork.py \
+    TIFF2027-accessCards-260926.pdf src/cardprint/assets/templates/tiff2027 \
+    aaa staff press partner guest industry affiliated \
+    back-industry back-press back-guest back-screenings back-all-areas
 ```
 
-Cards are drawn at 300 DPI (648×1016 portrait or 1016×648 landscape) and sent to the printer as 1016×648 BMPs.
+It writes one JPEG per page and prints the white boxes in pixels for `template.json` (`front_box`, `back_qr_box`, `back_code_box`). To use another template, create `template.json` in the app data folder or point `CARDPRINT_TEMPLATE` at one. Besides `"layout": "artwork"`, there is the older generated `"layout": "classic"` design (coloured bands, photo, name, badge type and QR code) with `event_title`, `background`, `logo`, `badge_colors` and `show_qr`. See `src/cardprint/card/template.py` for every option.
+
+Cards are drawn at 300 DPI (648×1016 portrait or 1016×648 landscape) and sent to the printer as 1016×648 BMPs; portrait fronts are turned 90° anticlockwise.
 
 ### Evolis printer
 
-The Evolis Python SDK is not on PyPI. Get it from Evolis, then either install its `evolis` package into the environment or set `EVOLIS_SDK_PATH` to the folder that contains `evolis/`. Optional settings:
+The Evolis Python SDK (`evolis-sdk`, with the native libevolis for Windows, macOS and Linux) is a project dependency from PyPI, so `uv sync` installs it. To use another copy, set `EVOLIS_SDK_PATH` to the folder that contains `evolis/`. Optional settings:
 
 - `CARDPRINT_EVOLIS_OPEN_MODE`: `AUTO` (default), `DIRECT` or `SUPERVISED`
 - `CARDPRINT_EVOLIS_RIBBON`: forces a ribbon type, e.g. `YMCKO`. By default it is read from the printer.
@@ -50,7 +66,8 @@ The Evolis Python SDK is not on PyPI. Get it from Evolis, then either install it
 `cardprint.fiona` reads people from the Fiona Online xAPI ([spec](https://docs.fiona-online.net/xapi/openapi.json)).
 
 - **Name search is local.** The xAPI has no search endpoint, so `PeopleIndex` loads the name lists of all active guestbooks (accreditations) and volunteer editions, then searches them in memory. The search ignores accents, matches word prefixes, tolerates typos, and also accepts a pasted id.
-- **Details on id:** `FionaClient.get_card_holder()` calls `/volunteer/{id}` or `/accreditation/{id}` (plus `/accreditation/{id}/badges`). It returns a `CardHolder` with name, organisation, role, badge type, QR code, edition and photo.
+- **Details on id:** `FionaClient.get_card_holder()` calls `/volunteer/{id}`, or `/accreditation/{id}` and `/accreditation/{id}/badges`. It returns a `CardHolder` with name, organisation, role, badge type, codes, edition and photo.
+- **Codes on the card:** for accreditations, the badge on the card (the first approved one) is read again with "Badge on id" (`/accreditation/{id}/badge/{badgeId}`): its `Code` is printed in the code box. If that request fails, the badge list's values are used. Volunteers have no badge record: their `VoucherCode` goes in the code box. The **QR code** is `QrCodeOnBadge` for both (accreditations return it too, although the spec documents it only for volunteers). Long codes wrap over several lines in the code box.
 - **Photos:** the `FavoriteImageAttachment` token is exchanged through `/attachment/{token}` for a temporary S3 URL (valid about 15 minutes), then downloaded.
 
 Try it against a real instance (secrets come from env vars or Infisical, see below):
@@ -78,6 +95,8 @@ uv run python -m cardprint.fiona show volunteer <id> --photo photo.png
 | `INFISICAL_SECRET_PATH` | default `/` |
 | `INFISICAL_HOST` | default `https://secrets.gustavsen.app` (our self-hosted Infisical) |
 
+Put these in a `.env` file (copy `.env.example`). The app loads it on startup: `$CARDPRINT_ENV_FILE` if set, otherwise `.env` in the folder you run it from, otherwise `.env` in the app data folder. Variables already set in the environment take precedence.
+
 Give the machine identity read-only (Viewer) access to just the environment and folder the app needs.
 
 ## Development
@@ -85,3 +104,26 @@ Give the machine identity read-only (Viewer) access to just the environment and 
 ```sh
 uv run pytest
 ```
+
+## Windows and macOS apps (distribution)
+
+The app ships as zipped apps for **Windows** (`CardPrint.exe` in a folder) and **macOS** (`CardPrint.app`, separate builds for Apple silicon and Intel; macOS 14 or newer, as required by Qt), built with PyInstaller (`packaging/cardprint.spec`). PyInstaller does not cross-compile, so GitHub Actions (`.github/workflows/build.yml`) builds each on its own OS, on every push to `main`, on pull requests and on demand:
+
+1. installs with uv, runs the tests and builds the app
+2. runs `CardPrint --self-test self-test.json` on the packaged app: template and fonts, a test card, the Evolis SDK and its native library, and the main window
+3. zips the app with `README.txt` (setup steps, from `packaging/README-windows.txt` / `README-macos.txt`) and `.env.example`, and uploads it as the **CardPrint-windows-x64**, **CardPrint-macos-arm64** or **CardPrint-macos-x64** artifact. The Intel build runs on `macos-15-intel`, GitHub's last Intel macOS image (supported until about August 2027)
+
+**Releases:** set `version` in `pyproject.toml`, then push a matching tag (e.g. `v0.2.0`). When all builds pass, the workflow publishes a GitHub release with all three zips. It fails if the tag and the version differ.
+
+On the printing computer, `.env` goes next to `CardPrint.exe` or `CardPrint.app`, or in the app data folder (`%LOCALAPPDATA%\cardprint`, `~/Library/Application Support/cardprint`). It is never included in a build. The app logs to `cardprint.log` in the app data folder. `CardPrint --self-test report.json` writes a diagnostics report, which shows whether the settings were found but never their values, and `--version` prints the version.
+
+The apps are not code-signed. Windows shows "Windows protected your PC" (More info → Run anyway), and macOS blocks the first start (System Settings → Privacy & Security → Open Anyway). The README in each zip explains this. Signing needs a code-signing certificate (Windows) or an Apple Developer account for notarization (macOS).
+
+To build the macOS zips yourself, on any Mac (an Intel build on Apple silicon runs under Rosetta: `softwareupdate --install-rosetta`):
+
+```sh
+packaging/build-macos.sh x64     # Intel
+packaging/build-macos.sh arm64   # Apple silicon
+```
+
+Each run builds in its own environment (`.venv-<arch>`, `build-<arch>`, `dist-<arch>`), self-tests the app and writes `CardPrint-<version>-macos-<arch>.zip`, the same as GitHub Actions.

@@ -564,5 +564,25 @@
  },
  "/attachment/{token}": {
   "accessUrl": "https://fiona-online-dev.s3.eu-central-1.amazonaws.com/attachments/94ac98eb-5acd-41a3-87b3-50055ce58193.png?X-Amz-Expires=518400&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIAKK7FM25UT24UJQ/20171214/eu-central-1/s3/aws4_request&X-Amz-Date=20171214T141459Z&X-Amz-SignedHeaders=host&X-Amz-Signature=59621a57c7f11b494f411f6db4ca48e61dbc1743c1d8a42e7dffd353fb5e6f67"
+ },
+ "/accreditation/{accreditationId}/badge/{badgeId}": {
+  "GuestbookBadge": {
+   "Description": "Industry badge",
+   "Id": "a66a8769-653e-417b-8890-b8798226178f"
+  },
+  "ProductVariant": {
+   "Description": "Regular",
+   "Id": "60fdc605-77e9-42be-a08b-55280539c9b8"
+  },
+  "Status": {
+   "Description": "Approved",
+   "Id": "e45a518a-4c5b-4317-b29e-6f26fdcd732e"
+  },
+  "Id": "e497ab0a-eddf-479d-a732-4509c1122424",
+  "Code": "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4",
+  "VoucherCode": "46BJCKPGJ3",
+  "Edition": null,
+  "BadgeType": null,
+  "FeeType": null
  }
 }

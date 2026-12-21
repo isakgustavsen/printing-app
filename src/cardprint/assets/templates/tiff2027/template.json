@@ -1,0 +1,21 @@
+{
+  "layout": "artwork",
+  "orientation": "portrait",
+  "preprinted": true,
+  "front_box": [47, 689, 604, 971],
+  "back_qr_box": [605, 165, 884, 444],
+  "back_code_box": [605, 463, 884, 556],
+  "text_color": "#000000",
+  "volunteer_design": "staff",
+  "designs": {
+    "aaa": {"name": "AAA", "front": "aaa.jpg", "back": "back-all-areas.jpg"},
+    "staff": {"name": "Staff", "front": "staff.jpg", "back": "back-all-areas.jpg"},
+    "crew": {"name": "Staff", "front": "staff.jpg", "back": "back-all-areas.jpg"},
+    "press": {"name": "Press", "front": "press.jpg", "back": "back-press.jpg"},
+    "partner": {"name": "Partner", "front": "partner.jpg", "back": "back-screenings.jpg"},
+    "parter": {"name": "Partner", "front": "partner.jpg", "back": "back-screenings.jpg"},
+    "guest": {"name": "Guest", "front": "guest.jpg", "back": "back-guest.jpg"},
+    "industry": {"name": "Industry", "front": "industry.jpg", "back": "back-industry.jpg"},
+    "affiliated": {"name": "Affiliated", "front": "affiliated.jpg", "back": "back-screenings.jpg"}
+  }
+}

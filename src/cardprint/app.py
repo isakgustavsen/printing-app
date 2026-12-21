@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
 from PIL.ImageQt import ImageQt
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -66,7 +70,8 @@ class Backends:
     """Printer backends: Evolis (if the SDK is available) plus the save-to-folder printer."""
 
     def __init__(self, folder: Path):
-        self.folder = FolderPrinter(folder)
+        # CARDPRINT_FOLDER_SINGLE_SIDED=1 makes "Save to folder" act like a single-sided printer (two passes).
+        self.folder = FolderPrinter(folder, duplex=os.environ.get("CARDPRINT_FOLDER_SINGLE_SIDED") != "1")
         self.evolis: Printer | None = None
         self.evolis_error: str | None = None
         try:
@@ -75,6 +80,7 @@ class Backends:
             self.evolis = EvolisPrinter(
                 open_mode=os.environ.get("CARDPRINT_EVOLIS_OPEN_MODE", "AUTO"),
                 ribbon=os.environ.get("CARDPRINT_EVOLIS_RIBBON") or None,
+                manual_input=os.environ.get("CARDPRINT_EVOLIS_MANUAL_INPUT") or "MANUAL",
             )
         except PrinterError as e:
             self.evolis_error = str(e)
@@ -166,13 +172,31 @@ class MainWindow(QMainWindow):
 
         # right: preview + details
         self.preview = QLabel("Select a person to preview their card", alignment=Qt.AlignCenter)
+        self.show_print = QCheckBox("Show only what is printed")
+        self.show_print.setToolTip("The cards are pre-printed: only the name, QR code and code are printed on them")
+        self.show_print.setVisible(self.service.template.preprinted)
+        self.show_print.toggled.connect(lambda _: self.prepared and self._show_card(self.prepared.card))
         self.preview.setMinimumSize(420, 420)
         self.preview.setStyleSheet("QLabel { background: #e5e7eb; border-radius: 8px; color: #4b5563; }")
         self.details = QFormLayout()
-        self.d_name, self.d_kind, self.d_org, self.d_role, self.d_badge, self.d_status, self.d_edition = (
+        # name on the card: editable, the preview follows as you type
+        self.name_edit = QLineEdit(placeholderText="Name on the card", enabled=False)
+        self.name_edit.textEdited.connect(lambda _: self._name_timer.start())
+        self.name_edit.returnPressed.connect(self._apply_name)
+        self._name_timer = QTimer(self, singleShot=True, interval=250, timeout=self._apply_name)
+        self.name_reset = QPushButton("Use Fiona name", enabled=False)
+        self.name_reset.setToolTip("Put the name from Fiona back on the card")
+        self.name_reset.clicked.connect(self._reset_name)
+        name_row = QHBoxLayout()
+        name_row.addWidget(self.name_edit, 1)
+        name_row.addWidget(self.name_reset)
+        self.details.addRow("Name:", name_row)
+        self.d_card, self.d_kind, self.d_org, self.d_role, self.d_badge, self.d_status, self.d_edition = (
             QLabel() for _ in range(7)
         )
-        for label, w in [("Name", self.d_name), ("Type", self.d_kind), ("Organisation", self.d_org),
+        self.d_card.setStyleSheet("font-weight: bold;")
+        rows = [("Card", self.d_card)] if self.service.template.layout == "artwork" else []
+        for label, w in [*rows, ("Type", self.d_kind), ("Organisation", self.d_org),
                          ("Role", self.d_role), ("Badge", self.d_badge), ("Status", self.d_status),
                          ("Edition", self.d_edition)]:
             w.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -187,6 +211,7 @@ class MainWindow(QMainWindow):
         self.print_btn.clicked.connect(self.print_current)
         right = QVBoxLayout()
         right.addWidget(self.preview, 1)
+        right.addWidget(self.show_print, 0, Qt.AlignRight)
         right.addLayout(self.details)
         right.addWidget(self.warnings)
         right.addWidget(self.print_btn)
@@ -276,6 +301,10 @@ class MainWindow(QMainWindow):
         seq = self._prepare_seq
         self.prepared = None
         self.print_btn.setEnabled(False)
+        self._name_timer.stop()
+        self.name_edit.setEnabled(False)
+        self.name_reset.setEnabled(False)
+        self.name_edit.setText("")
         self.preview.setText(f"Loading {ref.name}…")
         self.warnings.setText("")
 
@@ -292,7 +321,12 @@ class MainWindow(QMainWindow):
     def _show_prepared(self, prepared: PreparedCard) -> None:
         self.prepared = prepared
         h = prepared.holder
-        self.d_name.setText(h.name or "—")
+        self._name_timer.stop()
+        self.name_edit.setText(prepared.card_holder.name)
+        self.name_edit.setEnabled(True)
+        self._show_name_state()
+        design = prepared.card.design
+        self.d_card.setText(f"{design.name} card" if design else "No design for this badge")
         self.d_kind.setText(KIND_LABEL[h.kind])
         self.d_org.setText(h.organisation or "—")
         self.d_role.setText(h.role or "—")
@@ -300,14 +334,29 @@ class MainWindow(QMainWindow):
         self.d_status.setText(h.status or "—")
         self.d_edition.setText(h.edition or "—")
         self._show_card(prepared.card)
+        self._update_warnings()
+        self.print_btn.setEnabled(True)
 
+    def _update_warnings(self) -> None:
+        prepared = self.prepared
+        if prepared is None:
+            return
+        h = prepared.holder
+        t = self.service.template
         warnings = []
-        if not h.photo:
+        if not prepared.card_holder.name:
+            warnings.append("The card has no name.")
+        if t.layout == "artwork" and prepared.card.design is None:
+            warnings.append(f"No card design for badge type '{h.badge_type or 'none'}': add it to the template.")
+        if t.uses_photo and not h.photo:
             warnings.append("No photo in Fiona.")
-        elif prepared.photo_error:
+        elif t.uses_photo and prepared.photo_error:
             warnings.append(f"Photo could not be downloaded: {prepared.photo_error}")
-        if not h.qr_code:
-            warnings.append("No QR code / badge code in Fiona.")
+        if t.show_qr and not h.qr_code:
+            warnings.append("No QR code (QrCodeOnBadge) in Fiona.")
+        if t.back_code_box and not h.ref_code:
+            source = "voucher code" if h.kind is PersonKind.VOLUNTEER else "badge code"
+            warnings.append(f"No {source} in Fiona for the code box.")
         if h.kind is PersonKind.ACCREDITATION:
             if not h.badges:
                 warnings.append("No badge on this accreditation in Fiona.")
@@ -318,10 +367,39 @@ class MainWindow(QMainWindow):
         if printed:
             warnings.append(f"Already printed {len(printed)}× (last {printed[-1].at[:16].replace('T', ' ')} UTC).")
         self.warnings.setText("\n".join(warnings))
-        self.print_btn.setEnabled(True)
+
+    # -- name on the card --
+
+    def _apply_name(self) -> None:
+        """Re-render the card with the name in the field (called shortly after typing stops)."""
+        self._name_timer.stop()
+        prepared = self.prepared
+        if prepared is None:
+            return
+        before = prepared.name_override
+        self.service.set_name(prepared, self.name_edit.text())
+        if prepared.name_override != before:
+            self._show_card(prepared.card)
+            self._update_warnings()
+        self._show_name_state()
+
+    def _reset_name(self) -> None:
+        if self.prepared is not None:
+            self.name_edit.setText(self.prepared.holder.name)
+            self._apply_name()
+
+    def _show_name_state(self) -> None:
+        prepared = self.prepared
+        edited = prepared is not None and prepared.name_override is not None
+        self.name_reset.setEnabled(edited)
+        self.name_edit.setToolTip(f"Edited. Fiona name: {prepared.holder.name}" if edited else "")
+        self.name_edit.setStyleSheet("QLineEdit { background: #fef3c7; }" if edited else "")
 
     def _show_card(self, card: RenderedCard) -> None:
-        pix = QPixmap.fromImage(ImageQt(card.front.convert("RGBA")))
+        printed = self.show_print.isChecked()
+        front = card.print_front if printed and card.print_front is not None else card.front
+        back = card.print_back if printed and card.print_back is not None else card.back
+        pix = QPixmap.fromImage(ImageQt(_side_by_side(front, back).convert("RGBA")))
         self._card_pixmap = pix
         self._fit_preview()
 
@@ -353,6 +431,10 @@ class MainWindow(QMainWindow):
 
         self._run(self.backends.list, done, lambda e: self.printer_status.setText(f"Could not list printers: {e}"))
 
+    def _cards_have_back(self) -> bool:
+        t = self.service.template
+        return t.layout == "artwork" and bool(t.back_qr_box or t.back_code_box)
+
     def _current_printer(self) -> tuple[Printer, PrinterInfo] | None:
         i = self.printer_combo.currentIndex()
         return self.printers[i] if 0 <= i < len(self.printers) else None
@@ -368,10 +450,18 @@ class MainWindow(QMainWindow):
             if self._current_printer() != cur:
                 return
             parts = [status.message]
+            if status.model:
+                parts.append(status.model)
+            if status.duplex is not None:
+                parts.append("double-sided" if status.duplex else "single-sided only")
             if status.ribbon_remaining is not None:
                 parts.append(f"ribbon {status.ribbon or ''} {status.ribbon_remaining} left".replace("  ", " "))
             parts += status.warnings
-            color = "#15803d" if status.ready else "#b91c1c"
+            if status.duplex is False and self._cards_have_back():
+                parts.append("prints in two passes: turn each card over by hand"
+                             if self.service.manual_duplex else "cannot print the back of these cards")
+            cannot_do_back = status.duplex is False and self._cards_have_back() and not self.service.manual_duplex
+            color = "#15803d" if status.ready and not cannot_do_back else "#b91c1c"
             self.printer_status.setText(" · ".join(parts))
             self.printer_status.setStyleSheet(f"color: {color};")
 
@@ -383,7 +473,9 @@ class MainWindow(QMainWindow):
         prepared, cur = self.prepared, self._current_printer()
         if prepared is None or cur is None or not self.print_btn.isEnabled():
             return
-        h = prepared.holder
+        if self._name_timer.isActive():
+            self._apply_name()  # print what was typed, even if the preview had not caught up
+        h = prepared.card_holder
         previous = self.service.log.printed(h.kind, h.id)
         if previous:
             answer = QMessageBox.question(
@@ -394,10 +486,16 @@ class MainWindow(QMainWindow):
         backend, info = cur
         self.print_btn.setEnabled(False)
         self.print_btn.setText("Printing…")
+        self.name_edit.setEnabled(False)  # the card must not change while it is being sent
 
-        def finish(result) -> None:
+        def done_ui() -> None:
             self.print_btn.setText("Print card")
             self.print_btn.setEnabled(self.prepared is prepared)
+            self.name_edit.setEnabled(self.prepared is not None)
+            self.refresh_printer_status()
+
+        def finish(result) -> None:
+            done_ui()
             if result.ok:
                 self.statusBar().showMessage(f"{h.name}: {result.message}", 10000)
                 if self.prepared is prepared:
@@ -405,27 +503,141 @@ class MainWindow(QMainWindow):
                 self._focus_search()
             else:
                 QMessageBox.warning(self, "Print failed", f"{h.name}: {result.message}")
-            self.refresh_printer_status()
 
         def failed(err: str) -> None:
-            self.print_btn.setText("Print card")
-            self.print_btn.setEnabled(True)
+            done_ui()
             QMessageBox.warning(self, "Print failed", err)
 
-        self._run(lambda: self.service.print(prepared, backend, info.name), finish, failed)
+        def planned(two_passes: bool) -> None:
+            if not two_passes:
+                self._run(lambda: self.service.print(prepared, backend, info.name), finish, failed)
+                return
+            self.print_btn.setText("Printing front…")
+            self._run(lambda: self.service.print_first_pass(prepared, backend, info.name), front_done, failed)
+
+        def front_done(result) -> None:
+            if not result.ok:
+                finish(result)
+                return
+            ask_for_back()
+
+        def ask_for_back(error: str | None = None) -> None:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning if error else QMessageBox.Information)
+            box.setWindowTitle("Turn the card over")
+            intro = (f"The back was not printed: {error}\n\nPut the card back in and try again, or give up."
+                     if error else f"The front of {h.name}'s card is printed. Now print the back on the same card.")
+            box.setText(intro)
+            box.setInformativeText(
+                "1. Take the card from the printer's output tray.\n"
+                "2. Turn it over, so the printed front faces down. Turn it the same way every time.\n"
+                "3. Feed it into the printer card by card (manual feed).\n"
+                "4. Press Print back. If the printer is already waiting for a card, insert it then."
+            )
+            back_btn = box.addButton("Print back", QMessageBox.AcceptRole)
+            box.addButton("Give up on this card", QMessageBox.RejectRole)
+            box.setDefaultButton(back_btn)
+            box.exec()
+            if box.clickedButton() is not back_btn:
+                self.service.abandon_second_pass(prepared, info.name, error or "cancelled")
+                done_ui()
+                self.statusBar().showMessage(f"{h.name}: front printed, back not printed", 10000)
+                return
+            self.print_btn.setText("Printing back…")
+            self._run(lambda: self.service.print_second_pass(prepared, backend, info.name), back_done,
+                      lambda err: ask_for_back(err))
+
+        def back_done(result) -> None:
+            if result.ok:
+                finish(result)
+            else:
+                ask_for_back(result.message)
+
+        self._run(lambda: self.service.needs_two_passes(prepared, backend, info.name), planned, failed)
+
+
+def _side_by_side(front: Image.Image, back: Image.Image | None) -> Image.Image:
+    """Front and back next to each other, bottoms aligned, with a thin edge so white cards stand out."""
+    faces = [front] + ([back] if back is not None else [])
+    gap = 60
+    w = sum(f.width for f in faces) + gap * (len(faces) - 1)
+    h = max(f.height for f in faces)
+    out = Image.new("RGBA", (w + 4, h + 4), (0, 0, 0, 0))
+    x = 2
+    for f in faces:
+        y = 2 + (h - f.height) // 2
+        out.paste((156, 163, 175, 255), (x - 2, y - 2, x + f.width + 2, y + f.height + 2))
+        out.paste(f.convert("RGBA"), (x, y))
+        x += f.width + gap
+    return out
 
 
 # -- entry point -------------------------------------------------------------------
 
+DEFAULT_TEMPLATE = "tiff2027"
+
 
 def load_template() -> CardTemplate:
+    """$CARDPRINT_TEMPLATE, else template.json in the app data folder, else the bundled TIFF 2027 template.
+
+    CARDPRINT_ROTATE_FRONT_180 / CARDPRINT_ROTATE_BACK_180 (1 or 0) override the template, so a
+    side that prints upside down can be fixed in .env on the printing PC.
+    """
+    from dataclasses import replace
+
     path = os.environ.get("CARDPRINT_TEMPLATE") or str(data_dir() / "template.json")
-    return CardTemplate.load(path) if Path(path).is_file() else CardTemplate()
+    t = CardTemplate.load(path) if Path(path).is_file() else CardTemplate.bundled(DEFAULT_TEMPLATE)
+    for side in ("front", "back"):
+        value = os.environ.get(f"CARDPRINT_ROTATE_{side.upper()}_180")
+        if value in ("0", "1"):
+            t = replace(t, **{f"rotate_{side}_180": value == "1"})
+    return t
+
+
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("cardprint")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _setup_logging() -> Path:
+    """Log to cardprint.log in the app data folder, and show unexpected errors instead of dying silently."""
+    log_path = data_dir() / "cardprint.log"
+    logging.basicConfig(filename=log_path, level=logging.INFO, encoding="utf-8",
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request is too much
+
+    def excepthook(exc_type, exc, tb):
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        logging.getLogger("cardprint").error("Unhandled error:\n%s", text)
+        if QApplication.instance() is not None:
+            QMessageBox.critical(None, "Card printing: unexpected error",
+                                 f"{exc_type.__name__}: {exc}\n\nDetails are in {log_path}")
+
+    sys.excepthook = excepthook
+    return log_path
 
 
 def main(argv: list[str] | None = None) -> int:
-    app = QApplication(argv if argv is not None else sys.argv)
+    argv = list(argv if argv is not None else sys.argv)
+    if "--version" in argv[1:]:
+        print(_version())
+        return 0
+    if "--self-test" in argv[1:]:
+        i = argv.index("--self-test")
+        report = argv[i + 1] if i + 1 < len(argv) else "self-test.json"
+        from .selftest import run
+
+        return run(report)
+
+    _setup_logging()
+    logging.getLogger("cardprint").info("Starting cardprint %s", _version())
+    app = QApplication(argv)
     app.setApplicationName("Card printing")
+    app.setApplicationVersion(_version())
 
     startup_error = None
     fiona: FionaClient | None = None
@@ -445,7 +657,8 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.warning(None, "Template", f"Could not load card template, using the default.\n{e}")
         template = CardTemplate()
 
-    service = CardService(fiona, template, PrintLog())
+    service = CardService(fiona, template, PrintLog(),
+                          manual_duplex=os.environ.get("CARDPRINT_MANUAL_DUPLEX", "1") != "0")
     window = MainWindow(service, Backends(data_dir() / "printed"), startup_error)
     window.show()
     code = app.exec()

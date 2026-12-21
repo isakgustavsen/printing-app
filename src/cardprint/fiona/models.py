@@ -118,6 +118,11 @@ class AccreditationBadge:
         )
 
 
+def primary_badge(badges: list[AccreditationBadge]) -> AccreditationBadge | None:
+    """The badge that goes on the card: the first approved one, else the first."""
+    return next((b for b in badges if (b.status or "").lower() == "approved"), badges[0] if badges else None)
+
+
 @dataclass
 class CardHolder:
     """Everything about one person that might go on a printed card.
@@ -135,8 +140,9 @@ class CardHolder:
     badge_type: str | None = None  # Badge (volunteer) / GuestbookBadge (accreditation badge)
     status: str | None = None
     edition: str | None = None  # VolunteerEdition / Guestbook name
-    qr_code: str | None = None  # QrCodeOnBadge (volunteer) / badge Code (accreditation)
+    qr_code: str | None = None  # QrCodeOnBadge (volunteer and accreditation)
     voucher_code: str | None = None
+    ref_code: str | None = None  # printed in the code box on the back: badge Code / volunteer VoucherCode
     valid_from: datetime | None = None
     valid_until: datetime | None = None
     photo: Attachment | None = None
@@ -156,6 +162,7 @@ class CardHolder:
             edition=_ref_name(data, "VolunteerEdition"),
             qr_code=_get(data, "QrCodeOnBadge"),
             voucher_code=_get(data, "VoucherCode"),
+            ref_code=_get(data, "VoucherCode"),  # volunteers have no badge record
             photo=Attachment.parse(_get(data, "FavoriteImageAttachment")),
             raw=data,
         )
@@ -163,8 +170,7 @@ class CardHolder:
     @classmethod
     def from_accreditation(cls, data: dict[str, Any], badges: list[AccreditationBadge] | None = None) -> CardHolder:
         badges = badges or []
-        # Prefer an approved badge for the badge type and code on the card.
-        primary = next((b for b in badges if (b.status or "").lower() == "approved"), badges[0] if badges else None)
+        primary = primary_badge(badges)
         return cls(
             kind=PersonKind.ACCREDITATION,
             id=str(_get(data, "Id")),
@@ -175,8 +181,9 @@ class CardHolder:
             badge_type=primary.badge_type if primary else None,
             status=_ref_name(data, "Status"),
             edition=_ref_name(data, "Guestbook"),
-            qr_code=primary.code if primary else None,
+            qr_code=_get(data, "QrCodeOnBadge"),  # on the accreditation (not in the spec, but returned)
             voucher_code=primary.voucher_code if primary else None,
+            ref_code=primary.code if primary else None,  # the badge code
             valid_from=_parse_dt(_get(data, "AvailabilityStartsOn")),
             valid_until=_parse_dt(_get(data, "AvailabilityEndsOn")),
             photo=Attachment.parse(_get(data, "FavoriteImageAttachment")),

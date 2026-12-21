@@ -8,6 +8,10 @@ Lookup order for each secret name:
    Auth). Used when ``INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`` and
    ``INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`` are set.
 
+Before that, ``load_secrets()`` reads a ``.env`` file into the environment
+(see ``load_env_file``), so the Infisical settings can live there. Variables
+already set in the environment win over the file.
+
 Infisical settings (env vars):
 
     INFISICAL_UNIVERSAL_AUTH_CLIENT_ID      machine identity client id
@@ -22,13 +26,16 @@ Infisical settings (env vars):
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Mapping, Protocol
 from urllib.parse import quote
 
 import httpx
+from platformdirs import user_data_dir
 
 
 DEFAULT_INFISICAL_HOST = "https://secrets.gustavsen.app"
@@ -46,6 +53,56 @@ class SecretProvider(Protocol):
     name: str
 
     def get(self, key: str) -> str | None: ...
+
+
+def env_file_candidates() -> list[Path]:
+    """Where a .env file is looked for: $CARDPRINT_ENV_FILE, else ./.env, then next to the
+    packaged app's executable, then the app data folder."""
+    explicit = os.environ.get("CARDPRINT_ENV_FILE")
+    if explicit:
+        return [Path(explicit)]
+    out = [Path.cwd() / ".env"]
+    if getattr(sys, "frozen", False):  # PyInstaller build: the folder with CardPrint.exe or CardPrint.app
+        exe = Path(sys.executable).resolve()
+        app_bundle = next((p for p in exe.parents if p.suffix == ".app"), None)
+        out.append((app_bundle.parent if app_bundle else exe.parent) / ".env")
+    out.append(Path(user_data_dir("cardprint", appauthor=False)) / ".env")
+    return list(dict.fromkeys(out))
+
+
+def read_env_file(path: str | Path) -> dict[str, str]:
+    """Parse KEY=VALUE lines; skips blanks and # comments, allows ``export`` and quoted values."""
+    out: dict[str, str] = {}
+    for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()  # inline comment
+        if key:
+            out[key] = value
+    return out
+
+
+def load_env_file(paths: list[Path] | None = None, environ: dict[str, str] | None = None) -> Path | None:
+    """Load the first .env file found into the environment. Returns its path, or None.
+
+    Variables that are already set (and not empty) are left alone, so the
+    shell and ``infisical run`` take precedence over the file.
+    """
+    env = os.environ if environ is None else environ
+    for path in env_file_candidates() if paths is None else paths:
+        if path.is_file():
+            for key, value in read_env_file(path).items():
+                if not env.get(key):
+                    env[key] = value
+            return path
+    return None
 
 
 class EnvProvider:
@@ -205,7 +262,11 @@ class Secrets:
         value = self.get(key)
         if value is None:
             where = ", ".join(p.name for p in self.providers)
-            raise MissingSecret(f"Secret {key} not found (looked in: {where})")
+            hint = ""
+            if not any(isinstance(p, InfisicalProvider) for p in self.providers):
+                hint = (". Infisical is not configured: put INFISICAL_UNIVERSAL_AUTH_CLIENT_ID/_SECRET and "
+                        "INFISICAL_PROJECT_ID in .env (see .env.example) or in the environment")
+            raise MissingSecret(f"Secret {key} not found (looked in: {where}){hint}")
         return value
 
     def close(self) -> None:
@@ -216,7 +277,12 @@ class Secrets:
 
 
 def load_secrets(environ: Mapping[str, str] | None = None) -> Secrets:
-    """Environment first, then Infisical if a machine identity is configured."""
+    """Environment first, then Infisical if a machine identity is configured.
+
+    With the real environment (``environ`` not given), a .env file is loaded first.
+    """
+    if environ is None:
+        load_env_file()
     providers: list[SecretProvider] = [EnvProvider(environ)]
     settings = InfisicalSettings.from_env(environ)
     if settings is not None:

@@ -4,3 +4,11 @@ __pycache__/
 .pytest_cache/
 .env
 config.local.*
+
+# PyInstaller output and per-architecture build environments
+/build/
+/dist/
+/build-*/
+/dist-*/
+/.venv-*/
+/CardPrint-*.zip

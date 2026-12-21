@@ -28,6 +28,8 @@ class PrinterStatus:
     ribbon: str | None = None  # ribbon description, e.g. "YMCKO"
     ribbon_remaining: int | None = None  # prints left
     warnings: list[str] = field(default_factory=list)
+    duplex: bool | None = None  # can print both sides of a card (Evolis: flip module); None if unknown
+    model: str | None = None
 
 
 @dataclass
@@ -48,29 +50,49 @@ class Printer(Protocol):
 
     def print_card(self, printer: str, card: RenderedCard) -> PrintResult: ...
 
+    def duplex(self, printer: str) -> bool | None:
+        """Whether it prints both sides of a card in one job; None if unknown."""
+        ...
+
+    def print_side(self, printer: str, image: Image.Image, *, manual_insert: bool = False) -> PrintResult:
+        """Print one printer-ready side (1016x648) as a single-sided job."""
+        ...
+
 
 class FolderPrinter:
-    """Virtual printer: writes the exact bitmaps that would be sent to the printer."""
+    """Virtual printer: writes the exact bitmaps that would be sent to the printer.
+
+    With ``duplex=False`` it behaves like a single-sided printer, to try the two-pass flow.
+    """
 
     NAME = "Save to folder"
 
-    def __init__(self, folder: str | Path):
+    def __init__(self, folder: str | Path, *, duplex: bool = True):
         self.folder = Path(folder)
+        self._duplex = duplex
 
     def list_printers(self) -> list[PrinterInfo]:
         return [PrinterInfo(self.NAME, f"{self.NAME} ({self.folder})", model="virtual")]
 
     def status(self, printer: str) -> PrinterStatus:
-        return PrinterStatus(ready=True, message=f"Ready (saving to {self.folder})")
+        return PrinterStatus(ready=True, message=f"Ready (saving to {self.folder})", duplex=self._duplex)
 
     def print_card(self, printer: str, card: RenderedCard) -> PrintResult:
         self.folder.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         front = self.folder / f"{stamp}-front.png"
-        RenderedCard.for_printer(card.front).save(front, dpi=(DPI, DPI))
-        if card.back is not None:
-            RenderedCard.for_printer(card.back).save(self.folder / f"{stamp}-back.png", dpi=(DPI, DPI))
+        card.save(str(front), str(self.folder / f"{stamp}-back.png"))
         return PrintResult(ok=True, message=f"Saved {front.name}")
+
+    def duplex(self, printer: str) -> bool | None:
+        return self._duplex
+
+    def print_side(self, printer: str, image: Image.Image, *, manual_insert: bool = False) -> PrintResult:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        path = self.folder / f"{stamp}-{'second' if manual_insert else 'first'}-pass.png"
+        RenderedCard.for_printer(image).save(path, dpi=(DPI, DPI))
+        return PrintResult(ok=True, message=f"Saved {path.name}")
 
 
 def to_bmp(img: Image.Image, path: str | Path) -> None:

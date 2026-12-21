@@ -187,3 +187,264 @@ def test_failed_and_raising_prints_are_logged(tmp_path):
     assert not svc.print(prepared, Refuses(), "P").ok
     assert len(svc.log.entries()) == 2
     assert svc.log.printed(PersonKind.VOLUNTEER, "v1") == []  # only successful prints count
+
+
+def test_edited_name_is_rendered_printed_and_logged(tmp_path):
+    svc = CardService(FakeFiona(holder()), log=PrintLog(tmp_path / "log.jsonl"))
+    prepared = svc.prepare(("x", "y"))
+    original = prepared.card.front.tobytes()
+
+    svc.set_name(prepared, "  Joseph   Cole ")
+    assert prepared.name_override == "Joseph Cole"
+    assert prepared.card_holder.name == "Joseph Cole" and prepared.holder.name == "Joe Cole"  # Fiona data kept
+    assert prepared.card.front.tobytes() != original
+
+    assert svc.print(prepared, FolderPrinter(tmp_path / "out"), FolderPrinter.NAME).ok
+    [entry] = svc.log.printed(PersonKind.VOLUNTEER, "v1")  # still found by Fiona id
+    assert entry.name == "Joseph Cole"
+
+    svc.set_name(prepared, "Joe Cole")  # typing Fiona's name back clears the override
+    assert prepared.name_override is None
+    assert prepared.card.front.tobytes() == original
+
+
+# -- artwork template (TIFF 2027, pre-printed cards) -----------------------------
+
+
+@pytest.fixture(scope="module")
+def tiff():
+    return CardTemplate.bundled("tiff2027")
+
+
+def _dark_bbox(img):
+    """Bounding box of non-white pixels."""
+    return Image.eval(img.convert("L"), lambda v: 255 if v < 200 else 0).getbbox()
+
+
+def _inside(inner, outer):
+    return inner[0] >= outer[0] and inner[1] >= outer[1] and inner[2] <= outer[2] and inner[3] <= outer[3]
+
+
+@pytest.mark.parametrize("badge,design", [("AAA", "AAA"), ("Staff", "Staff"), ("Crew", "Staff"), ("Press", "Press"),
+                                          ("Parter", "Partner"), ("partner", "Partner"), ("Industry badge", "Industry"),
+                                          ("Guest", "Guest"), ("Affiliated", "Affiliated")])
+def test_tiff_design_per_badge(tiff, badge, design):
+    assert tiff.design_for(badge).name == design
+
+
+def test_tiff_volunteers_without_badge_get_staff(tiff):
+    assert tiff.design_for(None, volunteer=True).name == "Staff"
+    assert render_card(holder(badge_type=None), None, tiff).design.name == "Staff"
+
+
+def test_tiff_unknown_badge_still_renders(tiff):
+    assert tiff.design_for("Jury") is None and tiff.design_for(None) is None
+    card = render_card(holder(kind=PersonKind.ACCREDITATION, badge_type="Jury"), None, tiff)
+    assert card.design is None and _inside(_dark_bbox(card.print_front), tiff.front_box)
+
+
+def test_tiff_preprinted_prints_only_inside_the_boxes(tiff):
+    h = holder(kind=PersonKind.ACCREDITATION, name="Ingrid Margrethe Johansen-Kristiansen", organisation="Norsk Filminstitutt",
+               role="Senior Festival Programmer", badge_type="Industry", qr_code="UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0m",
+               ref_code="46BJCKPGJ3")
+    card = render_card(h, None, tiff)
+    assert card.front.size == (CARD_SHORT, CARD_LONG) and card.back.size == (CARD_LONG, CARD_SHORT)
+    # preview has the artwork; the printed faces are white apart from the variable parts
+    assert card.front.getpixel((5, 5)) != (255, 255, 255)
+    assert _inside(_dark_bbox(card.print_front), tiff.front_box)
+    qr_and_code = (tiff.back_qr_box[0], tiff.back_qr_box[1], tiff.back_code_box[2], tiff.back_code_box[3])
+    assert _inside(_dark_bbox(card.print_back), qr_and_code)
+    assert _dark_bbox(card.print_back.crop(tiff.back_code_box)) is not None  # ticket code drawn
+    front, back = card.printer_images()
+    assert front.size == back.size == (CARD_LONG, CARD_SHORT)
+
+
+def test_tiff_front_text_order_and_sizes(tiff):
+    """Name on top, then title (smallest), then company (a bit larger than the title)."""
+    h = holder(kind=PersonKind.ACCREDITATION, name="Joe Cole", organisation="Variety", role="Critic", badge_type="Press")
+    img = render_card(h, None, tiff).print_front.crop(tiff.front_box).convert("L")
+    rows = [y for y in range(img.height) if any(img.getpixel((x, y)) < 128 for x in range(img.width))]
+    bands, start = [], rows[0]  # runs of rows with ink = text lines
+    for a, b in zip(rows, rows[1:] + [None]):
+        if b is None or b - a > 3:
+            bands.append(a - start + 1)
+            start = b
+    name_h, title_h, company_h = bands
+    assert name_h > company_h > title_h
+
+
+def test_tiff_missing_codes_leave_back_blank(tiff):
+    card = render_card(holder(qr_code=None, ref_code=None), None, tiff)
+    assert _dark_bbox(card.print_back) is None
+
+
+def test_rotation_options(tiff):
+    from dataclasses import replace as dc_replace
+
+    h = holder(qr_code="Q", ref_code="CODE")
+    plain = render_card(h, None, tiff).printer_images()
+    flipped = render_card(h, None, dc_replace(tiff, rotate_front_180=True, rotate_back_180=True)).printer_images()
+    assert flipped[0].tobytes() == plain[0].rotate(180).tobytes()
+    assert flipped[1].tobytes() == plain[1].rotate(180).tobytes()
+
+
+def test_folder_printer_writes_both_sides(tmp_path, tiff):
+    assert FolderPrinter(tmp_path).print_card(FolderPrinter.NAME, render_card(holder(qr_code="Q"), None, tiff)).ok
+    assert len(list(tmp_path.glob("*-front.png"))) == len(list(tmp_path.glob("*-back.png"))) == 1
+
+
+def test_evolis_prints_duplex(evo, tiff):
+    p, sim = evo
+    assert p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff)).ok
+    assert set(sim.jobs[-1]["images"]) == {fake_evolis.CardFace.FRONT, fake_evolis.CardFace.BACK}
+
+
+def test_artwork_template_validation(tmp_path):
+    Image.new("RGB", (10, 10)).save(tmp_path / "a.png")
+    good = {"layout": "artwork", "front_box": [1, 2, 30, 40], "designs": {"x": {"front": "a.png"}}}
+    (tmp_path / "t.json").write_text(json.dumps(good))
+    t = CardTemplate.load(tmp_path / "t.json")
+    assert t.design_for("X").name == "x" and Path(t.design_for("x").front).is_absolute()
+    for bad, match in [({**good, "front_box": [30, 2, 1, 40]}, "front_box"),
+                       ({**good, "designs": {"x": {"front": "missing.png"}}}, "not found"),
+                       ({**good, "designs": {"x": {"colour": "red"}}}, "colour"),
+                       ({"layout": "artwork"}, "front_box")]:
+        (tmp_path / "bad.json").write_text(json.dumps(bad))
+        with pytest.raises(ValueError, match=match):
+            CardTemplate.load(tmp_path / "bad.json")
+
+
+def test_service_skips_photo_when_the_card_has_none(tmp_path, tiff):
+    from cardprint.fiona.models import Attachment
+
+    class NoPhoto(FakeFiona):
+        def get_photo(self, h):
+            raise AssertionError("photo should not be downloaded")
+
+    h = holder(photo=Attachment(None, None, None, "Image", "tok"))
+    prepared = CardService(NoPhoto(h), tiff, PrintLog(tmp_path / "l")).prepare(("x", "y"))
+    assert prepared.photo is None and prepared.card.design.name == "Staff"
+
+
+@pytest.mark.parametrize("code", ["46BJCKPGJ3", "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4", "X" * 120])
+def test_long_codes_wrap_inside_the_box_without_cutting(tiff, code):
+    from cardprint.card.render import fit_code
+
+    x0, y0, x1, y1 = tiff.back_code_box
+    lines, font = fit_code(code, tiff.font_bold, x1 - x0 - 20, y1 - y0 - 20)
+    assert "".join(lines) == code
+    card = render_card(holder(qr_code=code, ref_code=code), None, tiff)
+    ink = _dark_bbox(card.print_back.crop((x0, y0, x1, y1)))
+    assert ink and ink[0] > 0 and ink[1] > 0 and ink[2] < x1 - x0 and ink[3] < y1 - y0  # stays in the box
+
+
+def test_evolis_duplex_is_requested_and_logged(evo, tiff, caplog):
+    import logging
+
+    p, sim = evo
+    with caplog.at_level(logging.INFO, logger="cardprint.printer.evolis_backend"):
+        assert p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff)).ok
+    assert sim.jobs[-1]["settings"][fake_evolis.SettingKey.Duplex] == "HORIZONTAL"
+    assert "hasFlip=True" in caplog.text and "Duplex=HORIZONTAL" in caplog.text
+
+
+def test_evolis_single_sided_card_does_not_ask_for_duplex(evo):
+    p, sim = evo
+    assert p.print_card("Evolis Primacy 2", render_card(holder())).ok  # classic layout: front only
+    assert fake_evolis.SettingKey.Duplex not in sim.jobs[-1]["settings"]
+
+
+def test_evolis_refuses_double_sided_without_flip_module(evo, tiff):
+    p, sim = evo
+    sim.info.hasFlip = False
+    result = p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff))
+    assert not result.ok and result.code == "NO_FLIP" and "second card" in result.message
+    assert sim.jobs == []  # no card wasted
+    st = p.status("Evolis Primacy 2")
+    assert st.duplex is False and st.model == "Primacy 2"
+
+
+def test_evolis_duplex_setting_refused(evo, tiff):
+    p, sim = evo
+    sim.accept_duplex = False
+    result = p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff))
+    assert not result.ok and result.code == "DUPLEX_REFUSED" and sim.jobs == []
+
+
+
+# -- two passes on a printer without the flip module ------------------------------
+
+
+def test_evolis_reports_duplex_capability(evo):
+    p, sim = evo
+    assert p.duplex("Evolis Primacy 2") is True
+    sim.info.hasFlip = False
+    assert p.duplex("Evolis Primacy 2") is False
+
+
+def test_evolis_second_pass_uses_manual_feed(evo, tiff):
+    p, sim = evo
+    sim.info.hasFlip = False
+    front, back = render_card(holder(qr_code="Q"), None, tiff).printer_images()
+    assert p.print_side("Evolis Primacy 2", front).ok
+    assert p.print_side("Evolis Primacy 2", back, manual_insert=True).ok
+    first, second = sim.jobs
+    assert set(first["images"]) == set(second["images"]) == {fake_evolis.CardFace.FRONT}  # single-sided jobs
+    assert fake_evolis.SettingKey.Duplex not in first["settings"] | second["settings"]
+    assert fake_evolis.SettingKey.GInputTray not in first["settings"] and first["timeout"] is None
+    assert second["settings"][fake_evolis.SettingKey.GInputTray] == "MANUAL" and second["timeout"] >= 60_000
+
+
+def _two_pass_service(tmp_path, tiff, sim):
+    sim.info.hasFlip = False
+    svc = CardService(FakeFiona(holder(qr_code="Q", ref_code="Q")), tiff, PrintLog(tmp_path / "log.jsonl"))
+    return svc, svc.prepare(("x", "y"))
+
+
+def test_two_passes_log_one_card_when_both_sides_are_done(tmp_path, evo, tiff):
+    p, sim = evo
+    svc, prepared = _two_pass_service(tmp_path, tiff, sim)
+    assert svc.needs_two_passes(prepared, p, "Evolis Primacy 2")
+    assert svc.print_first_pass(prepared, p, "Evolis Primacy 2").ok
+    assert svc.log.entries() == []  # front alone is not a printed card
+    result = svc.print_second_pass(prepared, p, "Evolis Primacy 2")
+    assert result.ok and "two passes" in result.message
+    [entry] = svc.log.printed(PersonKind.VOLUNTEER, "v1")
+    assert entry.ok and len(sim.jobs) == 2
+
+
+def test_two_passes_abandoned_back_is_not_a_printed_card(tmp_path, evo, tiff):
+    p, sim = evo
+    svc, prepared = _two_pass_service(tmp_path, tiff, sim)
+    svc.print_first_pass(prepared, p, "Evolis Primacy 2")
+    sim.print_rc = fake_evolis.ReturnCode.PRINT_NEEDACTION
+    assert not svc.print_second_pass(prepared, p, "Evolis Primacy 2").ok  # can be retried
+    svc.abandon_second_pass(prepared, "Evolis Primacy 2", "card jammed")
+    [entry] = svc.log.entries()
+    assert not entry.ok and "back not printed (card jammed)" in entry.message
+    assert svc.log.printed(PersonKind.VOLUNTEER, "v1") == []
+
+
+def test_two_passes_only_when_needed(tmp_path, evo, tiff):
+    p, sim = evo
+    svc = CardService(FakeFiona(holder(qr_code="Q")), tiff, PrintLog(tmp_path / "l"))
+    prepared = svc.prepare(("x", "y"))
+    assert not svc.needs_two_passes(prepared, p, "Evolis Primacy 2")  # printer has the flip module
+    sim.info.hasFlip = False
+    assert svc.needs_two_passes(prepared, p, "Evolis Primacy 2")
+    svc.manual_duplex = False  # CARDPRINT_MANUAL_DUPLEX=0: refuse instead
+    assert not svc.needs_two_passes(prepared, p, "Evolis Primacy 2")
+    assert svc.print(prepared, p, "Evolis Primacy 2").code == "NO_FLIP"
+    single = CardService(FakeFiona(holder()), log=PrintLog(tmp_path / "m")).prepare(("x", "y"))  # no back
+    svc.manual_duplex = True
+    assert not svc.needs_two_passes(single, p, "Evolis Primacy 2")
+
+
+def test_folder_printer_single_sided_mode(tmp_path, tiff):
+    p = FolderPrinter(tmp_path, duplex=False)
+    svc = CardService(FakeFiona(holder(qr_code="Q")), tiff, PrintLog(tmp_path / "l"))
+    prepared = svc.prepare(("x", "y"))
+    assert svc.needs_two_passes(prepared, p, FolderPrinter.NAME)
+    assert svc.print_first_pass(prepared, p, FolderPrinter.NAME).ok
+    assert svc.print_second_pass(prepared, p, FolderPrinter.NAME).ok
+    assert len(list(tmp_path.glob("*-first-pass.png"))) == len(list(tmp_path.glob("*-second-pass.png"))) == 1

@@ -32,6 +32,12 @@ class ReturnCode(Enum):
     PRINT_EDATA = -20
 
 
+class SettingKey(Enum):
+    Duplex = 19
+    GDuplexType = 40
+    GInputTray = 44
+
+
 class _Major(Enum):
     OFF = 0
     READY = 1
@@ -70,6 +76,9 @@ class Printer:
         self.opened_with: list[tuple[str, OpenMode]] = []
         self.closed = 0
         self.cleared_mechanical = 0
+        self.info = SimpleNamespace(modelName="Primacy 2", fwVersion="1.0", serialNumber="S1", hasFlip=True,
+                                    isRetransfer=False)
+        self.accept_duplex = True
 
 
 PRINTER = Printer()
@@ -86,6 +95,9 @@ class Connection:
         flags = list(PRINTER.flags)
         return SimpleNamespace(active_flags=lambda: flags)
 
+    def get_info(self):
+        return PRINTER.info
+
     def get_ribbon_info(self):
         return PRINTER.ribbon
 
@@ -100,6 +112,7 @@ class Connection:
 class PrintSession:
     def __init__(self, connection, ribbon=None):
         self.images: dict[CardFace, tuple[int, int]] = {}
+        self.settings: dict[SettingKey, str] = {}
         self.ribbon = ribbon
 
     def set_image(self, face, path):
@@ -107,11 +120,21 @@ class PrintSession:
             self.images[face] = (img.format, img.size)
         return True
 
+    def set_setting(self, key, value):
+        if key is SettingKey.Duplex and not PRINTER.accept_duplex:
+            return False
+        self.settings[key] = value
+        return True
+
+    def get_setting(self, key):
+        return self.settings.get(key)
+
     def get_last_error(self):
         return ReturnCode.PRINT_EDATA
 
-    def print(self):
-        PRINTER.jobs.append({"images": dict(self.images), "ribbon": self.ribbon})
+    def print(self, timeout=None):
+        PRINTER.jobs.append({"images": dict(self.images), "ribbon": self.ribbon, "settings": dict(self.settings),
+                             "timeout": timeout})
         return PRINTER.print_rc
 
 

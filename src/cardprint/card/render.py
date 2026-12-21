@@ -9,8 +9,8 @@ from functools import lru_cache
 import segno
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from ..fiona.models import CardHolder
-from .template import CARD_LONG, CARD_SHORT, DPI, CardTemplate
+from ..fiona.models import CardHolder, PersonKind
+from .template import CARD_LONG, CARD_SHORT, DPI, Box, CardTemplate, Design
 
 WHITE = (255, 255, 255)
 TEXT = (17, 24, 39)
@@ -20,8 +20,25 @@ PLACEHOLDER = (209, 213, 219)
 
 @dataclass
 class RenderedCard:
-    front: Image.Image  # in the template's orientation
+    front: Image.Image  # preview, in the template's orientation
     back: Image.Image | None = None
+    # What is printed, when it differs from the preview (pre-printed card stock: no artwork).
+    print_front: Image.Image | None = None
+    print_back: Image.Image | None = None
+    design: Design | None = None  # the artwork used, for "artwork" templates
+    rotate_front_180: bool = False
+    rotate_back_180: bool = False
+
+    def printer_images(self) -> tuple[Image.Image, Image.Image | None]:
+        """The 1016x648 landscape bitmaps to send to the printer: front, and back if there is one."""
+        front = self.for_printer(self.print_front if self.print_front is not None else self.front)
+        if self.rotate_front_180:
+            front = front.rotate(180)
+        back_src = self.print_back if self.print_back is not None else self.back
+        back = self.for_printer(back_src) if back_src is not None else None
+        if back is not None and self.rotate_back_180:
+            back = back.rotate(180)
+        return front, back
 
     @staticmethod
     def for_printer(img: Image.Image) -> Image.Image:
@@ -33,9 +50,11 @@ class RenderedCard:
         return img.convert("RGB")
 
     def save(self, front_path: str, back_path: str | None = None) -> None:
-        self.for_printer(self.front).save(front_path, dpi=(DPI, DPI))
-        if self.back is not None and back_path:
-            self.for_printer(self.back).save(back_path, dpi=(DPI, DPI))
+        """Save the printer bitmaps."""
+        front, back = self.printer_images()
+        front.save(front_path, dpi=(DPI, DPI))
+        if back is not None and back_path:
+            back.save(back_path, dpi=(DPI, DPI))
 
 
 @lru_cache(maxsize=64)
@@ -85,6 +104,29 @@ def fit_label(text: str, font_path: str, max_width: int, one_line: tuple[int, in
     if not lines or not lines[-1].endswith("…") or text.endswith("…"):
         return lines, font
     return fit_text(text, font_path, max_width, *two_lines, max_lines=2)
+
+
+def fit_code(
+    code: str, font_path: str, max_width: int, max_height: int, max_size: int = 52, min_size: int = 8
+) -> tuple[list[str], ImageFont.FreeTypeFont]:
+    """Largest size at which a code fits the box, split into even pieces over as many lines as fit.
+
+    Codes have no spaces, so they are broken between characters, never cut off.
+    """
+    code = code.strip()
+    for size in range(max_size, min_size - 1, -2):
+        font = _font(font_path, size)
+        line_h = sum(font.getmetrics())
+        for n in range(1, len(code) + 1):
+            if n * line_h > max_height:
+                break
+            per = -(-len(code) // n)  # ceil
+            lines = [code[i : i + per] for i in range(0, len(code), per)]
+            if all(_text_w(font, ln) <= max_width for ln in lines):
+                return lines, font
+    font = _font(font_path, min_size)
+    per = max(1, max_width // max(1, _text_w(font, "W")))
+    return [code[i : i + per] for i in range(0, len(code), per)], font
 
 
 def _wrap(words: list[str], font: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
@@ -162,6 +204,8 @@ def _paste_fit(canvas: Image.Image, path: str, box: tuple[int, int, int, int]) -
 
 def render_card(holder: CardHolder, photo: bytes | None = None, template: CardTemplate | None = None) -> RenderedCard:
     t = template or CardTemplate()
+    if t.layout == "artwork":
+        return render_artwork(holder, t)
     W, H = t.size
     if t.background:
         card = ImageOps.fit(Image.open(t.background).convert("RGB"), (W, H), Image.LANCZOS)
@@ -243,3 +287,107 @@ def render_card(holder: CardHolder, photo: bytes | None = None, template: CardTe
             _draw_lines(d, lines, f, margin, by + (bottom_h - sum(f.getmetrics())) // 2, W - 2 * margin, on_accent)
 
     return RenderedCard(front=card)
+
+
+# -- "artwork" layout: finished designs with blank boxes ----------------------------
+
+
+def _artwork(path: str | None, size: tuple[int, int]) -> Image.Image:
+    if path:
+        return ImageOps.fit(Image.open(path).convert("RGB"), size, Image.LANCZOS)
+    return Image.new("RGB", size, WHITE)
+
+
+def _outline(img: Image.Image, box: Box | None) -> None:
+    """Mark a box on a blank preview, so it is clear where things go when there is no artwork."""
+    if box:
+        ImageDraw.Draw(img).rectangle(box, outline=PLACEHOLDER, width=3)
+
+
+def _draw_front_text(img: Image.Image, holder: CardHolder, t: CardTemplate) -> None:
+    """Name on top (largest), then title (smallest), then company (a little larger than title)."""
+    x0, y0, x1, y1 = t.front_box
+    pad_x, pad_y = 30, 24
+    width, height = (x1 - x0) - 2 * pad_x, (y1 - y0) - 2 * pad_y
+    color = _hex(t.text_color)
+    title = holder.role if t.show_role else None
+    company = holder.organisation if t.show_organisation else None
+
+    def layout(name_lines: int, name_max: int):
+        blocks = []  # (lines, font, gap above)
+        if holder.name:
+            blocks.append((*fit_text(holder.name, t.font_bold, width, name_max, 34, max_lines=name_lines), 0))
+        if title:
+            blocks.append((*fit_text(title, t.font_regular, width, 28, 22, max_lines=1), 10))
+        if company:
+            blocks.append((*fit_text(company, t.font_regular, width, 34, 26, max_lines=1), 4))
+        total = sum(len(lines) * int(sum(f.getmetrics()) * 1.05) + gap for lines, f, gap in blocks)
+        return blocks, total
+
+    # Prefer a large name on up to two lines; shrink until everything fits the box.
+    for name_lines, name_max in ((2, 64), (2, 52), (1, 64), (1, 48), (1, 40)):
+        blocks, total = layout(name_lines, name_max)
+        if total <= height:
+            break
+    d = ImageDraw.Draw(img)
+    y = y0 + pad_y + max(0, (height - total) // 2)  # block centred vertically in the box
+    for lines, font, gap in blocks:
+        y = _draw_lines(d, lines, font, x0 + pad_x, y + gap, width, color, spacing=1.05)
+
+
+def _draw_back(img: Image.Image, holder: CardHolder, t: CardTemplate) -> None:
+    color = _hex(t.text_color)
+    if t.back_qr_box and holder.qr_code and t.show_qr:
+        x0, y0, x1, y1 = t.back_qr_box
+        pad = 14  # the white box is the quiet zone
+        side = min(x1 - x0, y1 - y0) - 2 * pad
+        qr = segno.make(holder.qr_code, error="m")
+        modules = qr.symbol_size(border=0)[0]
+        scale = max(1, side // modules)
+        buf = io.BytesIO()
+        qr.save(buf, kind="png", scale=scale, border=0, dark="#000", light="#fff")
+        code = Image.open(io.BytesIO(buf.getvalue())).convert("RGB")
+        if code.width > side:  # very long data: whole-pixel modules no longer fit
+            code = code.resize((side, side), Image.NEAREST)
+        img.paste(code, (x0 + (x1 - x0 - code.width) // 2, y0 + (y1 - y0 - code.height) // 2))
+    if t.back_code_box and holder.ref_code:
+        x0, y0, x1, y1 = t.back_code_box
+        pad = 10
+        lines, font = fit_code(holder.ref_code, t.font_bold, x1 - x0 - 2 * pad, y1 - y0 - 2 * pad)
+        line_h = sum(font.getmetrics())
+        y = (y0 + y1) // 2 - (line_h * len(lines)) // 2 + line_h // 2
+        d = ImageDraw.Draw(img)
+        for ln in lines:
+            d.text(((x0 + x1) // 2, y), ln, font=font, fill=color, anchor="mm")
+            y += line_h
+
+
+def render_artwork(holder: CardHolder, t: CardTemplate) -> RenderedCard:
+    """A card from finished artwork: name, title and company in the front box; QR code and printed code on the back."""
+    design = t.design_for(holder.badge_type, volunteer=holder.kind is PersonKind.VOLUNTEER)
+    front_size = t.size
+    back_size = (CARD_LONG, CARD_SHORT)
+    has_back = bool(t.back_qr_box or t.back_code_box or (design and design.back))
+
+    front = _artwork(design.front if design else None, front_size)
+    back = _artwork(design.back if design else None, back_size) if has_back else None
+    if design is None or not design.front:
+        _outline(front, t.front_box)
+    if back is not None and (design is None or not design.back):
+        _outline(back, t.back_qr_box)
+        _outline(back, t.back_code_box)
+
+    print_front = print_back = None
+    if t.preprinted:
+        print_front = Image.new("RGB", front_size, WHITE)
+        print_back = Image.new("RGB", back_size, WHITE) if has_back else None
+
+    for face in (front, print_front):
+        if face is not None:
+            _draw_front_text(face, holder, t)
+    for face in (back, print_back):
+        if face is not None:
+            _draw_back(face, holder, t)
+
+    return RenderedCard(front=front, back=back, print_front=print_front, print_back=print_back, design=design,
+                        rotate_front_180=t.rotate_front_180, rotate_back_180=t.rotate_back_180)
