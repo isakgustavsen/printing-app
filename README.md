@@ -31,7 +31,15 @@ The **Card** row in the app says which pre-printed card to load. Only the variab
 
 The preview shows the artwork, and **Show only what is printed** shows the exact print output. The app warns if a badge type has no design, or if the code is missing in Fiona.
 
-**First test print:** print one card of each side on spare stock and check that it lands in the white boxes. If a side comes out upside down, set `"rotate_front_180": true` or `"rotate_back_180": true` in the template.
+**Double-sided printing.** On an Evolis printer with the flip (duplex) module, both sides print in one job. A printer without it, such as a single-sided Primacy 2 (which Evolis can upgrade with a duplex activation key), prints in **two passes**: the app prints the front, asks the operator to turn the card over and feed it back in card by card, then prints the back with manual card feeding (`GInputTray=MANUAL`). If the back fails, the operator can retry it or give up. The print log records the card once, after both sides, and records a card whose back was abandoned as not printed. The printer status shows "double-sided" or "single-sided only". Settings:
+
+- `CARDPRINT_MANUAL_DUPLEX=0`: refuse two-sided cards on a single-sided printer instead of using two passes
+- `CARDPRINT_EVOLIS_MANUAL_INPUT`: where the second pass takes the card from, `MANUAL` (default, card by card) or `FEEDER`
+- `CARDPRINT_FOLDER_SINGLE_SIDED=1`: make **Save to folder** act like a single-sided printer, to try the two-pass flow without a printer
+
+Each print logs the printer's model, firmware, `hasFlip` and the duplex and input settings to `cardprint.log`.
+
+**First test print:** print one card of each side on spare stock and check that it lands in the white boxes. If a side comes out upside down, set `"rotate_front_180": true` or `"rotate_back_180": true` in the template. With two passes, the back's orientation also depends on how the card is turned over, so settle on one way and use it every time. On the printing PC, `CARDPRINT_ROTATE_FRONT_180=1` / `CARDPRINT_ROTATE_BACK_180=1` in `.env` do the same without editing the bundled template.
 
 **Changing or replacing the template:** the artwork and box positions come from the designer's print-ready PDF:
 

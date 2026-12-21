@@ -95,10 +95,12 @@ class PrintLog:
 
 
 class CardService:
-    def __init__(self, fiona: FionaClient, template: CardTemplate | None = None, log: PrintLog | None = None):
+    def __init__(self, fiona: FionaClient, template: CardTemplate | None = None, log: PrintLog | None = None,
+                 *, manual_duplex: bool = True):
         self.fiona = fiona
         self.template = template or CardTemplate()
         self.log = log or PrintLog()
+        self.manual_duplex = manual_duplex  # two passes on printers without the flip module
 
     def prepare(self, ref: PersonRef | tuple[PersonKind, str]) -> PreparedCard:
         """Fetch details (and the photo, if the card shows one) from Fiona and render the card.
@@ -126,6 +128,46 @@ class CardService:
             prepared.name_override = override
             self.rerender(prepared)
         return prepared
+
+    # -- printing -----------------------------------------------------------
+    #
+    # A card with a back goes out in one double-sided job when the printer has
+    # the flip module. Without it (e.g. a single-sided Primacy 2) it takes two
+    # passes: print_first_pass() prints the front, the operator turns the card
+    # over and feeds it back in, and print_second_pass() prints the back. The
+    # print log gets one entry for the card, once both sides are done (or the
+    # back is abandoned), so a half-printed card never counts as printed.
+
+    def needs_two_passes(self, prepared: PreparedCard, printer: Printer, printer_name: str) -> bool:
+        if not self.manual_duplex or (prepared.card.back is None and prepared.card.print_back is None):
+            return False
+        duplex = getattr(printer, "duplex", None)
+        return duplex is not None and duplex(printer_name) is False
+
+    def print_first_pass(self, prepared: PreparedCard, printer: Printer, printer_name: str) -> PrintResult:
+        front, _ = prepared.card.printer_images()
+        try:
+            result = printer.print_side(printer_name, front)
+        except Exception as e:
+            result = PrintResult(False, f"Print failed: {e}")
+        if not result.ok:
+            self.log.add(prepared.card_holder, printer_name, PrintResult(False, f"Front: {result.message}", result.code))
+        return result
+
+    def print_second_pass(self, prepared: PreparedCard, printer: Printer, printer_name: str) -> PrintResult:
+        _, back = prepared.card.printer_images()
+        try:
+            result = printer.print_side(printer_name, back, manual_insert=True)
+        except Exception as e:
+            result = PrintResult(False, f"Print failed: {e}")
+        if result.ok:
+            result = PrintResult(True, "Printed (two passes)", result.code)
+            self.log.add(prepared.card_holder, printer_name, result)
+        return result  # a failed back can be retried; abandon_second_pass() logs giving up
+
+    def abandon_second_pass(self, prepared: PreparedCard, printer_name: str, reason: str = "cancelled") -> None:
+        self.log.add(prepared.card_holder, printer_name,
+                     PrintResult(False, f"Front printed, back not printed ({reason})", "BACK_NOT_PRINTED"))
 
     def print(self, prepared: PreparedCard, printer: Printer, printer_name: str) -> PrintResult:
         holder, card = prepared.card_holder, prepared.card

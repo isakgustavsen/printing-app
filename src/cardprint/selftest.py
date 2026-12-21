@@ -39,8 +39,18 @@ def _checks() -> list[tuple[str, Callable[[], Any]]]:
     def evolis():
         from .printer.evolis_backend import EvolisPrinter
 
-        printers = EvolisPrinter().list_printers()
-        return {"printers": [p.display_name for p in printers]}
+        backend = EvolisPrinter()
+        out = []
+        for p in backend.list_printers():
+            entry: dict[str, Any] = {"name": p.display_name, "model": p.model, "online": p.online}
+            try:
+                st = backend.status(p.name)
+                entry.update(ready=st.ready, status=st.message, double_sided=st.duplex, ribbon=st.ribbon,
+                             warnings=st.warnings)
+            except Exception as e:  # report, do not fail the build check: printers come and go
+                entry["status_error"] = f"{type(e).__name__}: {e}"
+            out.append(entry)
+        return {"printers": out}
 
     def window():
         from PySide6.QtCore import QThreadPool

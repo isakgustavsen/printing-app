@@ -70,7 +70,8 @@ class Backends:
     """Printer backends: Evolis (if the SDK is available) plus the save-to-folder printer."""
 
     def __init__(self, folder: Path):
-        self.folder = FolderPrinter(folder)
+        # CARDPRINT_FOLDER_SINGLE_SIDED=1 makes "Save to folder" act like a single-sided printer (two passes).
+        self.folder = FolderPrinter(folder, duplex=os.environ.get("CARDPRINT_FOLDER_SINGLE_SIDED") != "1")
         self.evolis: Printer | None = None
         self.evolis_error: str | None = None
         try:
@@ -79,6 +80,7 @@ class Backends:
             self.evolis = EvolisPrinter(
                 open_mode=os.environ.get("CARDPRINT_EVOLIS_OPEN_MODE", "AUTO"),
                 ribbon=os.environ.get("CARDPRINT_EVOLIS_RIBBON") or None,
+                manual_input=os.environ.get("CARDPRINT_EVOLIS_MANUAL_INPUT") or "MANUAL",
             )
         except PrinterError as e:
             self.evolis_error = str(e)
@@ -427,6 +429,10 @@ class MainWindow(QMainWindow):
 
         self._run(self.backends.list, done, lambda e: self.printer_status.setText(f"Could not list printers: {e}"))
 
+    def _cards_have_back(self) -> bool:
+        t = self.service.template
+        return t.layout == "artwork" and bool(t.back_qr_box or t.back_code_box)
+
     def _current_printer(self) -> tuple[Printer, PrinterInfo] | None:
         i = self.printer_combo.currentIndex()
         return self.printers[i] if 0 <= i < len(self.printers) else None
@@ -442,10 +448,18 @@ class MainWindow(QMainWindow):
             if self._current_printer() != cur:
                 return
             parts = [status.message]
+            if status.model:
+                parts.append(status.model)
+            if status.duplex is not None:
+                parts.append("double-sided" if status.duplex else "single-sided only")
             if status.ribbon_remaining is not None:
                 parts.append(f"ribbon {status.ribbon or ''} {status.ribbon_remaining} left".replace("  ", " "))
             parts += status.warnings
-            color = "#15803d" if status.ready else "#b91c1c"
+            if status.duplex is False and self._cards_have_back():
+                parts.append("prints in two passes: turn each card over by hand"
+                             if self.service.manual_duplex else "cannot print the back of these cards")
+            cannot_do_back = status.duplex is False and self._cards_have_back() and not self.service.manual_duplex
+            color = "#15803d" if status.ready and not cannot_do_back else "#b91c1c"
             self.printer_status.setText(" · ".join(parts))
             self.printer_status.setStyleSheet(f"color: {color};")
 
@@ -472,10 +486,14 @@ class MainWindow(QMainWindow):
         self.print_btn.setText("Printing…")
         self.name_edit.setEnabled(False)  # the card must not change while it is being sent
 
-        def finish(result) -> None:
+        def done_ui() -> None:
             self.print_btn.setText("Print card")
             self.print_btn.setEnabled(self.prepared is prepared)
             self.name_edit.setEnabled(self.prepared is not None)
+            self.refresh_printer_status()
+
+        def finish(result) -> None:
+            done_ui()
             if result.ok:
                 self.statusBar().showMessage(f"{h.name}: {result.message}", 10000)
                 if self.prepared is prepared:
@@ -483,15 +501,57 @@ class MainWindow(QMainWindow):
                 self._focus_search()
             else:
                 QMessageBox.warning(self, "Print failed", f"{h.name}: {result.message}")
-            self.refresh_printer_status()
 
         def failed(err: str) -> None:
-            self.print_btn.setText("Print card")
-            self.print_btn.setEnabled(self.prepared is prepared)
-            self.name_edit.setEnabled(self.prepared is not None)
+            done_ui()
             QMessageBox.warning(self, "Print failed", err)
 
-        self._run(lambda: self.service.print(prepared, backend, info.name), finish, failed)
+        def planned(two_passes: bool) -> None:
+            if not two_passes:
+                self._run(lambda: self.service.print(prepared, backend, info.name), finish, failed)
+                return
+            self.print_btn.setText("Printing front…")
+            self._run(lambda: self.service.print_first_pass(prepared, backend, info.name), front_done, failed)
+
+        def front_done(result) -> None:
+            if not result.ok:
+                finish(result)
+                return
+            ask_for_back()
+
+        def ask_for_back(error: str | None = None) -> None:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning if error else QMessageBox.Information)
+            box.setWindowTitle("Turn the card over")
+            intro = (f"The back was not printed: {error}\n\nPut the card back in and try again, or give up."
+                     if error else f"The front of {h.name}'s card is printed. Now print the back on the same card.")
+            box.setText(intro)
+            box.setInformativeText(
+                "1. Take the card from the printer's output tray.\n"
+                "2. Turn it over, so the printed front faces down. Turn it the same way every time.\n"
+                "3. Feed it into the printer card by card (manual feed).\n"
+                "4. Press Print back. If the printer is already waiting for a card, insert it then."
+            )
+            back_btn = box.addButton("Print back", QMessageBox.AcceptRole)
+            box.addButton("Give up on this card", QMessageBox.RejectRole)
+            box.setDefaultButton(back_btn)
+            box.exec()
+            if box.clickedButton() is not back_btn:
+                self.service.abandon_second_pass(prepared, info.name, error or "cancelled")
+                done_ui()
+                self.statusBar().showMessage(f"{h.name}: front printed, back not printed", 10000)
+                return
+            self.print_btn.setText("Printing back…")
+            self._run(lambda: self.service.print_second_pass(prepared, backend, info.name), back_done,
+                      lambda err: ask_for_back(err))
+
+        def back_done(result) -> None:
+            if result.ok:
+                finish(result)
+            else:
+                ask_for_back(result.message)
+
+        self._run(lambda: self.service.needs_two_passes(prepared, backend, info.name), planned, failed)
 
 
 def _side_by_side(front: Image.Image, back: Image.Image | None) -> Image.Image:
@@ -516,11 +576,20 @@ DEFAULT_TEMPLATE = "tiff2027"
 
 
 def load_template() -> CardTemplate:
-    """$CARDPRINT_TEMPLATE, else template.json in the app data folder, else the bundled TIFF 2027 template."""
+    """$CARDPRINT_TEMPLATE, else template.json in the app data folder, else the bundled TIFF 2027 template.
+
+    CARDPRINT_ROTATE_FRONT_180 / CARDPRINT_ROTATE_BACK_180 (1 or 0) override the template, so a
+    side that prints upside down can be fixed in .env on the printing PC.
+    """
+    from dataclasses import replace
+
     path = os.environ.get("CARDPRINT_TEMPLATE") or str(data_dir() / "template.json")
-    if Path(path).is_file():
-        return CardTemplate.load(path)
-    return CardTemplate.bundled(DEFAULT_TEMPLATE)
+    t = CardTemplate.load(path) if Path(path).is_file() else CardTemplate.bundled(DEFAULT_TEMPLATE)
+    for side in ("front", "back"):
+        value = os.environ.get(f"CARDPRINT_ROTATE_{side.upper()}_180")
+        if value in ("0", "1"):
+            t = replace(t, **{f"rotate_{side}_180": value == "1"})
+    return t
 
 
 def _version() -> str:
@@ -586,7 +655,8 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.warning(None, "Template", f"Could not load card template, using the default.\n{e}")
         template = CardTemplate()
 
-    service = CardService(fiona, template, PrintLog())
+    service = CardService(fiona, template, PrintLog(),
+                          manual_duplex=os.environ.get("CARDPRINT_MANUAL_DUPLEX", "1") != "0")
     window = MainWindow(service, Backends(data_dir() / "printed"), startup_error)
     window.show()
     code = app.exec()

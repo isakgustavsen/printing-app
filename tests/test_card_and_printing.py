@@ -336,3 +336,115 @@ def test_long_codes_wrap_inside_the_box_without_cutting(tiff, code):
     card = render_card(holder(qr_code=code, ref_code=code), None, tiff)
     ink = _dark_bbox(card.print_back.crop((x0, y0, x1, y1)))
     assert ink and ink[0] > 0 and ink[1] > 0 and ink[2] < x1 - x0 and ink[3] < y1 - y0  # stays in the box
+
+
+def test_evolis_duplex_is_requested_and_logged(evo, tiff, caplog):
+    import logging
+
+    p, sim = evo
+    with caplog.at_level(logging.INFO, logger="cardprint.printer.evolis_backend"):
+        assert p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff)).ok
+    assert sim.jobs[-1]["settings"][fake_evolis.SettingKey.Duplex] == "HORIZONTAL"
+    assert "hasFlip=True" in caplog.text and "Duplex=HORIZONTAL" in caplog.text
+
+
+def test_evolis_single_sided_card_does_not_ask_for_duplex(evo):
+    p, sim = evo
+    assert p.print_card("Evolis Primacy 2", render_card(holder())).ok  # classic layout: front only
+    assert fake_evolis.SettingKey.Duplex not in sim.jobs[-1]["settings"]
+
+
+def test_evolis_refuses_double_sided_without_flip_module(evo, tiff):
+    p, sim = evo
+    sim.info.hasFlip = False
+    result = p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff))
+    assert not result.ok and result.code == "NO_FLIP" and "second card" in result.message
+    assert sim.jobs == []  # no card wasted
+    st = p.status("Evolis Primacy 2")
+    assert st.duplex is False and st.model == "Primacy 2"
+
+
+def test_evolis_duplex_setting_refused(evo, tiff):
+    p, sim = evo
+    sim.accept_duplex = False
+    result = p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff))
+    assert not result.ok and result.code == "DUPLEX_REFUSED" and sim.jobs == []
+
+
+
+# -- two passes on a printer without the flip module ------------------------------
+
+
+def test_evolis_reports_duplex_capability(evo):
+    p, sim = evo
+    assert p.duplex("Evolis Primacy 2") is True
+    sim.info.hasFlip = False
+    assert p.duplex("Evolis Primacy 2") is False
+
+
+def test_evolis_second_pass_uses_manual_feed(evo, tiff):
+    p, sim = evo
+    sim.info.hasFlip = False
+    front, back = render_card(holder(qr_code="Q"), None, tiff).printer_images()
+    assert p.print_side("Evolis Primacy 2", front).ok
+    assert p.print_side("Evolis Primacy 2", back, manual_insert=True).ok
+    first, second = sim.jobs
+    assert set(first["images"]) == set(second["images"]) == {fake_evolis.CardFace.FRONT}  # single-sided jobs
+    assert fake_evolis.SettingKey.Duplex not in first["settings"] | second["settings"]
+    assert fake_evolis.SettingKey.GInputTray not in first["settings"] and first["timeout"] is None
+    assert second["settings"][fake_evolis.SettingKey.GInputTray] == "MANUAL" and second["timeout"] >= 60_000
+
+
+def _two_pass_service(tmp_path, tiff, sim):
+    sim.info.hasFlip = False
+    svc = CardService(FakeFiona(holder(qr_code="Q", ref_code="Q")), tiff, PrintLog(tmp_path / "log.jsonl"))
+    return svc, svc.prepare(("x", "y"))
+
+
+def test_two_passes_log_one_card_when_both_sides_are_done(tmp_path, evo, tiff):
+    p, sim = evo
+    svc, prepared = _two_pass_service(tmp_path, tiff, sim)
+    assert svc.needs_two_passes(prepared, p, "Evolis Primacy 2")
+    assert svc.print_first_pass(prepared, p, "Evolis Primacy 2").ok
+    assert svc.log.entries() == []  # front alone is not a printed card
+    result = svc.print_second_pass(prepared, p, "Evolis Primacy 2")
+    assert result.ok and "two passes" in result.message
+    [entry] = svc.log.printed(PersonKind.VOLUNTEER, "v1")
+    assert entry.ok and len(sim.jobs) == 2
+
+
+def test_two_passes_abandoned_back_is_not_a_printed_card(tmp_path, evo, tiff):
+    p, sim = evo
+    svc, prepared = _two_pass_service(tmp_path, tiff, sim)
+    svc.print_first_pass(prepared, p, "Evolis Primacy 2")
+    sim.print_rc = fake_evolis.ReturnCode.PRINT_NEEDACTION
+    assert not svc.print_second_pass(prepared, p, "Evolis Primacy 2").ok  # can be retried
+    svc.abandon_second_pass(prepared, "Evolis Primacy 2", "card jammed")
+    [entry] = svc.log.entries()
+    assert not entry.ok and "back not printed (card jammed)" in entry.message
+    assert svc.log.printed(PersonKind.VOLUNTEER, "v1") == []
+
+
+def test_two_passes_only_when_needed(tmp_path, evo, tiff):
+    p, sim = evo
+    svc = CardService(FakeFiona(holder(qr_code="Q")), tiff, PrintLog(tmp_path / "l"))
+    prepared = svc.prepare(("x", "y"))
+    assert not svc.needs_two_passes(prepared, p, "Evolis Primacy 2")  # printer has the flip module
+    sim.info.hasFlip = False
+    assert svc.needs_two_passes(prepared, p, "Evolis Primacy 2")
+    svc.manual_duplex = False  # CARDPRINT_MANUAL_DUPLEX=0: refuse instead
+    assert not svc.needs_two_passes(prepared, p, "Evolis Primacy 2")
+    assert svc.print(prepared, p, "Evolis Primacy 2").code == "NO_FLIP"
+    single = CardService(FakeFiona(holder()), log=PrintLog(tmp_path / "m")).prepare(("x", "y"))  # no back
+    svc.manual_duplex = True
+    assert not svc.needs_two_passes(single, p, "Evolis Primacy 2")
+
+
+def test_folder_printer_single_sided_mode(tmp_path, tiff):
+    p = FolderPrinter(tmp_path, duplex=False)
+    svc = CardService(FakeFiona(holder(qr_code="Q")), tiff, PrintLog(tmp_path / "l"))
+    prepared = svc.prepare(("x", "y"))
+    assert svc.needs_two_passes(prepared, p, FolderPrinter.NAME)
+    assert svc.print_first_pass(prepared, p, FolderPrinter.NAME).ok
+    assert svc.print_second_pass(prepared, p, FolderPrinter.NAME).ok
+    assert len(list(tmp_path.glob("*-first-pass.png"))) == len(list(tmp_path.glob("*-second-pass.png"))) == 1
