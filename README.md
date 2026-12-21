@@ -10,37 +10,45 @@ uv run cardprint
 
 You search for a person by name, check the card preview and press **Print card** (or Ctrl+P / Cmd+P).
 
+- **Name:** the name field below the preview is editable, and the card updates as you type. This changes only the printed card, not Fiona. An edited name is highlighted, and **Use Fiona name** puts Fiona's name back. The print log records the name that was printed.
 - **Printers:** the list shows Evolis printers found by the Evolis SDK. It always includes **Save to folder**, which writes the exact bitmaps that would be printed, so you can test without a printer.
 - **Warnings:** the app warns before printing when there is no photo, no QR code, or no approved badge. It asks for confirmation if the person already has a printed card. Every print is recorded in `print-log.jsonl` in the app data folder (`%LOCALAPPDATA%\cardprint` on Windows, `~/Library/Application Support/cardprint` on macOS).
 
 ### Card template
 
-The default card is portrait, with:
+The app uses the **TIFF 2027** template (`src/cardprint/assets/templates/tiff2027/`). The cards are double-sided and **pre-printed** with the festival artwork, one design per badge type:
 
-- a coloured top band showing the event name
-- the photo
-- the name, organisation and role
-- a coloured bottom band with the badge type and QR code
+| Fiona badge type | Card |
+|---|---|
+| AAA, Staff, Press, Guest, Industry, Affiliated | the card of the same name |
+| Parter / Partner | Partner |
+| volunteers (Crew, or no badge type) | Staff |
 
-To customise it, create `template.json` in the app data folder, or point `CARDPRINT_TEMPLATE` at a file:
+The **Card** row in the app says which pre-printed card to load. Only the variable parts are printed, in black:
 
-```json
-{
-  "orientation": "portrait",
-  "event_title": "My Festival 2027",
-  "background": "artwork/front.png",
-  "logo": "artwork/logo.png",
-  "default_color": "#1f2937",
-  "badge_colors": {"crew": "#e4572e", "press": "#2e86ab", "industry badge": "#2e4a86"},
-  "show_qr": true
-}
+- **front:** in the white box, the name on top (largest), then the title (smallest), then the company (a little larger than the title)
+- **back:** the QR code (Fiona badge code) in the large white box, and the ticket code (Fiona voucher code) in the small one
+
+The preview shows the artwork, and **Show only what is printed** shows the exact print output. The app warns if a badge type has no design, or if the QR code or ticket code is missing in Fiona.
+
+**First test print:** print one card of each side on spare stock and check that it lands in the white boxes. If a side comes out upside down, set `"rotate_front_180": true` or `"rotate_back_180": true` in the template.
+
+**Changing or replacing the template:** the artwork and box positions come from the designer's print-ready PDF:
+
+```sh
+uv run --with pypdfium2 --with numpy python scripts/extract_artwork.py \
+    TIFF2027-accessCards-260926.pdf src/cardprint/assets/templates/tiff2027 \
+    aaa staff press partner guest industry affiliated \
+    back-industry back-press back-guest back-screenings back-all-areas
 ```
 
-Cards are drawn at 300 DPI (648×1016 portrait or 1016×648 landscape) and sent to the printer as 1016×648 BMPs.
+It writes one JPEG per page and prints the white boxes in pixels for `template.json` (`front_box`, `back_qr_box`, `back_code_box`). To use another template, create `template.json` in the app data folder or point `CARDPRINT_TEMPLATE` at one. Besides `"layout": "artwork"`, there is the older generated `"layout": "classic"` design (coloured bands, photo, name, badge type and QR code) with `event_title`, `background`, `logo`, `badge_colors` and `show_qr`. See `src/cardprint/card/template.py` for every option.
+
+Cards are drawn at 300 DPI (648×1016 portrait or 1016×648 landscape) and sent to the printer as 1016×648 BMPs; portrait fronts are turned 90° anticlockwise.
 
 ### Evolis printer
 
-The Evolis Python SDK is not on PyPI. Get it from Evolis, then either install its `evolis` package into the environment or set `EVOLIS_SDK_PATH` to the folder that contains `evolis/`. Optional settings:
+The Evolis Python SDK (`evolis-sdk`, with the native libevolis for Windows, macOS and Linux) is a project dependency from PyPI, so `uv sync` installs it. To use another copy, set `EVOLIS_SDK_PATH` to the folder that contains `evolis/`. Optional settings:
 
 - `CARDPRINT_EVOLIS_OPEN_MODE`: `AUTO` (default), `DIRECT` or `SUPERVISED`
 - `CARDPRINT_EVOLIS_RIBBON`: forces a ribbon type, e.g. `YMCKO`. By default it is read from the printer.
@@ -77,6 +85,8 @@ uv run python -m cardprint.fiona show volunteer <id> --photo photo.png
 | `INFISICAL_ENVIRONMENT` | default `prod` |
 | `INFISICAL_SECRET_PATH` | default `/` |
 | `INFISICAL_HOST` | default `https://secrets.gustavsen.app` (our self-hosted Infisical) |
+
+Put these in a `.env` file (copy `.env.example`). The app loads it on startup: `$CARDPRINT_ENV_FILE` if set, otherwise `.env` in the folder you run it from, otherwise `.env` in the app data folder. Variables already set in the environment take precedence.
 
 Give the machine identity read-only (Viewer) access to just the environment and folder the app needs.
 

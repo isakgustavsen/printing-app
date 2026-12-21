@@ -187,3 +187,140 @@ def test_failed_and_raising_prints_are_logged(tmp_path):
     assert not svc.print(prepared, Refuses(), "P").ok
     assert len(svc.log.entries()) == 2
     assert svc.log.printed(PersonKind.VOLUNTEER, "v1") == []  # only successful prints count
+
+
+def test_edited_name_is_rendered_printed_and_logged(tmp_path):
+    svc = CardService(FakeFiona(holder()), log=PrintLog(tmp_path / "log.jsonl"))
+    prepared = svc.prepare(("x", "y"))
+    original = prepared.card.front.tobytes()
+
+    svc.set_name(prepared, "  Joseph   Cole ")
+    assert prepared.name_override == "Joseph Cole"
+    assert prepared.card_holder.name == "Joseph Cole" and prepared.holder.name == "Joe Cole"  # Fiona data kept
+    assert prepared.card.front.tobytes() != original
+
+    assert svc.print(prepared, FolderPrinter(tmp_path / "out"), FolderPrinter.NAME).ok
+    [entry] = svc.log.printed(PersonKind.VOLUNTEER, "v1")  # still found by Fiona id
+    assert entry.name == "Joseph Cole"
+
+    svc.set_name(prepared, "Joe Cole")  # typing Fiona's name back clears the override
+    assert prepared.name_override is None
+    assert prepared.card.front.tobytes() == original
+
+
+# -- artwork template (TIFF 2027, pre-printed cards) -----------------------------
+
+
+@pytest.fixture(scope="module")
+def tiff():
+    return CardTemplate.bundled("tiff2027")
+
+
+def _dark_bbox(img):
+    """Bounding box of non-white pixels."""
+    return Image.eval(img.convert("L"), lambda v: 255 if v < 200 else 0).getbbox()
+
+
+def _inside(inner, outer):
+    return inner[0] >= outer[0] and inner[1] >= outer[1] and inner[2] <= outer[2] and inner[3] <= outer[3]
+
+
+@pytest.mark.parametrize("badge,design", [("AAA", "AAA"), ("Staff", "Staff"), ("Crew", "Staff"), ("Press", "Press"),
+                                          ("Parter", "Partner"), ("partner", "Partner"), ("Industry badge", "Industry"),
+                                          ("Guest", "Guest"), ("Affiliated", "Affiliated")])
+def test_tiff_design_per_badge(tiff, badge, design):
+    assert tiff.design_for(badge).name == design
+
+
+def test_tiff_volunteers_without_badge_get_staff(tiff):
+    assert tiff.design_for(None, volunteer=True).name == "Staff"
+    assert render_card(holder(badge_type=None), None, tiff).design.name == "Staff"
+
+
+def test_tiff_unknown_badge_still_renders(tiff):
+    assert tiff.design_for("Jury") is None and tiff.design_for(None) is None
+    card = render_card(holder(kind=PersonKind.ACCREDITATION, badge_type="Jury"), None, tiff)
+    assert card.design is None and _inside(_dark_bbox(card.print_front), tiff.front_box)
+
+
+def test_tiff_preprinted_prints_only_inside_the_boxes(tiff):
+    h = holder(kind=PersonKind.ACCREDITATION, name="Ingrid Margrethe Johansen-Kristiansen", organisation="Norsk Filminstitutt",
+               role="Senior Festival Programmer", badge_type="Industry", qr_code="UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0m",
+               voucher_code="46BJCKPGJ3")
+    card = render_card(h, None, tiff)
+    assert card.front.size == (CARD_SHORT, CARD_LONG) and card.back.size == (CARD_LONG, CARD_SHORT)
+    # preview has the artwork; the printed faces are white apart from the variable parts
+    assert card.front.getpixel((5, 5)) != (255, 255, 255)
+    assert _inside(_dark_bbox(card.print_front), tiff.front_box)
+    qr_and_code = (tiff.back_qr_box[0], tiff.back_qr_box[1], tiff.back_code_box[2], tiff.back_code_box[3])
+    assert _inside(_dark_bbox(card.print_back), qr_and_code)
+    assert _dark_bbox(card.print_back.crop(tiff.back_code_box)) is not None  # ticket code drawn
+    front, back = card.printer_images()
+    assert front.size == back.size == (CARD_LONG, CARD_SHORT)
+
+
+def test_tiff_front_text_order_and_sizes(tiff):
+    """Name on top, then title (smallest), then company (a bit larger than the title)."""
+    h = holder(kind=PersonKind.ACCREDITATION, name="Joe Cole", organisation="Variety", role="Critic", badge_type="Press")
+    img = render_card(h, None, tiff).print_front.crop(tiff.front_box).convert("L")
+    rows = [y for y in range(img.height) if any(img.getpixel((x, y)) < 128 for x in range(img.width))]
+    bands, start = [], rows[0]  # runs of rows with ink = text lines
+    for a, b in zip(rows, rows[1:] + [None]):
+        if b is None or b - a > 3:
+            bands.append(a - start + 1)
+            start = b
+    name_h, title_h, company_h = bands
+    assert name_h > company_h > title_h
+
+
+def test_tiff_missing_codes_leave_back_blank(tiff):
+    card = render_card(holder(qr_code=None, voucher_code=None), None, tiff)
+    assert _dark_bbox(card.print_back) is None
+
+
+def test_rotation_options(tiff):
+    from dataclasses import replace as dc_replace
+
+    h = holder(qr_code="Q", voucher_code="CODE")
+    plain = render_card(h, None, tiff).printer_images()
+    flipped = render_card(h, None, dc_replace(tiff, rotate_front_180=True, rotate_back_180=True)).printer_images()
+    assert flipped[0].tobytes() == plain[0].rotate(180).tobytes()
+    assert flipped[1].tobytes() == plain[1].rotate(180).tobytes()
+
+
+def test_folder_printer_writes_both_sides(tmp_path, tiff):
+    assert FolderPrinter(tmp_path).print_card(FolderPrinter.NAME, render_card(holder(qr_code="Q"), None, tiff)).ok
+    assert len(list(tmp_path.glob("*-front.png"))) == len(list(tmp_path.glob("*-back.png"))) == 1
+
+
+def test_evolis_prints_duplex(evo, tiff):
+    p, sim = evo
+    assert p.print_card("Evolis Primacy 2", render_card(holder(qr_code="Q"), None, tiff)).ok
+    assert set(sim.jobs[-1]["images"]) == {fake_evolis.CardFace.FRONT, fake_evolis.CardFace.BACK}
+
+
+def test_artwork_template_validation(tmp_path):
+    Image.new("RGB", (10, 10)).save(tmp_path / "a.png")
+    good = {"layout": "artwork", "front_box": [1, 2, 30, 40], "designs": {"x": {"front": "a.png"}}}
+    (tmp_path / "t.json").write_text(json.dumps(good))
+    t = CardTemplate.load(tmp_path / "t.json")
+    assert t.design_for("X").name == "x" and Path(t.design_for("x").front).is_absolute()
+    for bad, match in [({**good, "front_box": [30, 2, 1, 40]}, "front_box"),
+                       ({**good, "designs": {"x": {"front": "missing.png"}}}, "not found"),
+                       ({**good, "designs": {"x": {"colour": "red"}}}, "colour"),
+                       ({"layout": "artwork"}, "front_box")]:
+        (tmp_path / "bad.json").write_text(json.dumps(bad))
+        with pytest.raises(ValueError, match=match):
+            CardTemplate.load(tmp_path / "bad.json")
+
+
+def test_service_skips_photo_when_the_card_has_none(tmp_path, tiff):
+    from cardprint.fiona.models import Attachment
+
+    class NoPhoto(FakeFiona):
+        def get_photo(self, h):
+            raise AssertionError("photo should not be downloaded")
+
+    h = holder(photo=Attachment(None, None, None, "Image", "tok"))
+    prepared = CardService(NoPhoto(h), tiff, PrintLog(tmp_path / "l")).prepare(("x", "y"))
+    assert prepared.photo is None and prepared.card.design.name == "Staff"

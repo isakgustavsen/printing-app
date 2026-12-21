@@ -14,6 +14,27 @@ changes. Example::
     }
 
 Relative paths are resolved against the JSON file's folder.
+
+``"layout": "artwork"`` uses finished card designs instead (one front and back
+image per badge type) and prints into their blank boxes::
+
+    {
+      "layout": "artwork",
+      "preprinted": true,
+      "front_box": [47, 689, 604, 971],
+      "back_qr_box": [605, 165, 884, 444],
+      "back_code_box": [605, 463, 884, 556],
+      "designs": {
+        "press": {"name": "Press", "front": "press.jpg", "back": "back-press.jpg"},
+        "crew": {"name": "Staff", "front": "staff.jpg", "back": "back-all-areas.jpg"}
+      }
+    }
+
+Boxes are [left, top, right, bottom] in pixels on the face at 300 DPI (front
+648x1016 portrait, back 1016x648 landscape). With ``preprinted`` the cards
+already carry the artwork: it is shown in the preview, and only the name, QR
+code and ticket code are printed. ``scripts/extract_artwork.py`` makes the
+images and measures the boxes from a print-ready PDF.
 """
 
 from __future__ import annotations
@@ -22,7 +43,7 @@ import json
 from dataclasses import dataclass, field, fields
 from importlib import resources
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 # CR80 card at 300 DPI, full bleed, as used by Evolis printers.
 CARD_LONG = 1016
@@ -30,6 +51,18 @@ CARD_SHORT = 648
 DPI = 300
 
 _FONTS = resources.files("cardprint") / "assets" / "fonts"
+_TEMPLATES = resources.files("cardprint") / "assets" / "templates"
+
+Box = tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
+class Design:
+    """Artwork for one badge type."""
+
+    name: str  # shown to the operator, e.g. "Press": which card stock to load
+    front: str | None = None
+    back: str | None = None
 
 
 def _font(name: str) -> str:
@@ -50,6 +83,37 @@ class CardTemplate:
     font_regular: str = field(default_factory=lambda: _font("LiberationSans-Regular.ttf"))
     font_bold: str = field(default_factory=lambda: _font("LiberationSans-Bold.ttf"))
 
+    # -- "artwork" layout --
+    layout: Literal["classic", "artwork"] = "classic"
+    preprinted: bool = False  # cards already carry the artwork: print only the variable parts
+    designs: dict[str, Design] = field(default_factory=dict)  # badge type (case-insensitive) -> artwork
+    volunteer_design: str | None = None  # designs key for volunteers whose badge type has no design
+    front_box: Box | None = None  # name, title and company go here
+    back_qr_box: Box | None = None
+    back_code_box: Box | None = None  # ticket (voucher) code
+    text_color: str = "#000000"
+    # Printed faces are 1016x648 landscape; portrait fronts are turned 90° anticlockwise.
+    # Turn a face another 180° if it comes out upside down on the pre-printed cards.
+    rotate_front_180: bool = False
+    rotate_back_180: bool = False
+
+    @property
+    def uses_photo(self) -> bool:
+        return self.layout == "classic"
+
+    def design_for(self, badge_type: str | None, *, volunteer: bool = False) -> Design | None:
+        """The design for a badge type: exact (case-insensitive) match, then without a trailing "badge",
+        then ``volunteer_design`` for volunteers, then "*"."""
+        lowered = {k.lower(): v for k, v in self.designs.items()}
+        key = (badge_type or "").strip().lower()
+        candidates = [key, key.removesuffix(" badge").strip()]
+        if volunteer and self.volunteer_design:
+            candidates.append(self.volunteer_design.lower())
+        for candidate in [*candidates, "*"]:
+            if candidate and candidate in lowered:
+                return lowered[candidate]
+        return None
+
     @property
     def size(self) -> tuple[int, int]:
         return (CARD_SHORT, CARD_LONG) if self.orientation == "portrait" else (CARD_LONG, CARD_SHORT)
@@ -64,14 +128,49 @@ class CardTemplate:
     @classmethod
     def load(cls, path: str | Path) -> CardTemplate:
         path = Path(path)
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
         known = {f.name for f in fields(cls)}
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"Unknown template keys in {path}: {', '.join(sorted(unknown))}")
+
+        def resolve(p: str | None) -> str | None:
+            if not p:
+                return None
+            full = p if Path(p).is_absolute() else str((path.parent / p).resolve())
+            if not Path(full).is_file():
+                raise ValueError(f"{path}: file not found: {p}")
+            return full
+
         for key in ("background", "logo", "font_regular", "font_bold"):
-            if data.get(key) and not Path(data[key]).is_absolute():
-                data[key] = str((path.parent / data[key]).resolve())
+            if data.get(key):
+                data[key] = resolve(data[key])
         if data.get("orientation", "portrait") not in ("portrait", "landscape"):
             raise ValueError("orientation must be 'portrait' or 'landscape'")
-        return cls(**data)
+        if data.get("layout", "classic") not in ("classic", "artwork"):
+            raise ValueError("layout must be 'classic' or 'artwork'")
+        designs = {}
+        for badge, d in (data.get("designs") or {}).items():
+            extra = set(d) - {"name", "front", "back"}
+            if extra:
+                raise ValueError(f"Unknown keys in design {badge!r}: {', '.join(sorted(extra))}")
+            designs[badge] = Design(name=d.get("name") or badge, front=resolve(d.get("front")),
+                                    back=resolve(d.get("back")))
+        data["designs"] = designs
+        for key in ("front_box", "back_qr_box", "back_code_box"):
+            if data.get(key) is not None:
+                box = data[key]
+                if len(box) != 4 or not (box[0] < box[2] and box[1] < box[3]):
+                    raise ValueError(f"{key} must be [left, top, right, bottom]")
+                data[key] = tuple(int(v) for v in box)
+        t = cls(**data)
+        if t.layout == "artwork" and t.front_box is None:
+            raise ValueError("layout 'artwork' needs front_box")
+        if t.volunteer_design and t.volunteer_design.lower() not in {k.lower() for k in designs}:
+            raise ValueError(f"volunteer_design {t.volunteer_design!r} is not one of the designs")
+        return t
+
+    @classmethod
+    def bundled(cls, name: str) -> CardTemplate:
+        """A template shipped with the app, in assets/templates/<name>/template.json."""
+        return cls.load(Path(str(_TEMPLATES / name / "template.json")))

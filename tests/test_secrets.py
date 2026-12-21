@@ -177,3 +177,33 @@ def test_env_wins_over_infisical():
     assert s.require("FIONA_XAPI_KEY") == "from-env"
     assert s.require("FIONA_XAPI_URL") == "https://x/api"
     s.close()
+
+
+def test_env_file_parsing_and_precedence(tmp_path):
+    from cardprint.secrets import load_env_file
+
+    f = tmp_path / ".env"
+    f.write_text(
+        "# comment\n\n"
+        "INFISICAL_PROJECT_ID=proj\n"
+        "export INFISICAL_UNIVERSAL_AUTH_CLIENT_ID='cid'\n"
+        'INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET="from file"\n'
+        "INFISICAL_ENVIRONMENT=dev  # inline comment\n"
+        "# INFISICAL_HOST=https://example.invalid\n"
+        "EMPTY_IN_ENV=filled\n"
+    )
+    env = {"INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": "from shell", "EMPTY_IN_ENV": ""}
+    assert load_env_file([tmp_path / "missing", f], env) == f
+    assert env == {
+        "INFISICAL_PROJECT_ID": "proj",
+        "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": "cid",
+        "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": "from shell",  # the environment wins
+        "INFISICAL_ENVIRONMENT": "dev",
+        "EMPTY_IN_ENV": "filled",
+    }
+    assert load_env_file([tmp_path / "missing"], {}) is None
+
+
+def test_missing_secret_hints_at_infisical_setup():
+    with pytest.raises(MissingSecret, match=r"Infisical is not configured.*\.env"):
+        load_secrets({}).require("FIONA_XAPI_KEY")

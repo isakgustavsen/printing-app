@@ -67,9 +67,7 @@ class FolderPrinter:
         self.folder.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         front = self.folder / f"{stamp}-front.png"
-        RenderedCard.for_printer(card.front).save(front, dpi=(DPI, DPI))
-        if card.back is not None:
-            RenderedCard.for_printer(card.back).save(self.folder / f"{stamp}-back.png", dpi=(DPI, DPI))
+        card.save(str(front), str(self.folder / f"{stamp}-back.png"))
         return PrintResult(ok=True, message=f"Saved {front.name}")
 
 

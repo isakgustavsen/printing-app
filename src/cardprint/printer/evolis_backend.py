@@ -1,7 +1,7 @@
 """Evolis printers through the Evolis Python SDK (``import evolis``).
 
-The SDK is not on PyPI; it ships with the Evolis SDK download and loads the
-native libevolis (evolis.dll / libevolis.dylib). ``load_evolis()`` finds it:
+The SDK is the ``evolis-sdk`` package on PyPI (a project dependency); it loads
+the native libevolis (evolis.dll / libevolis.dylib). ``load_evolis()`` finds it:
 
 1. an importable ``evolis`` package (installed or on PYTHONPATH), or
 2. the folder in ``EVOLIS_SDK_PATH`` (the folder that contains ``evolis/``).
@@ -175,12 +175,13 @@ class EvolisPrinter:
 
     def print_card(self, printer: str, card: RenderedCard) -> PrintResult:
         with self._lock, tempfile.TemporaryDirectory(prefix="cardprint-") as tmp:
+            front_img, back_img = card.printer_images()
             front = Path(tmp, "front.bmp")
-            to_bmp(card.front, front)
+            to_bmp(front_img, front)
             back = None
-            if card.back is not None:
+            if back_img is not None:
                 back = Path(tmp, "back.bmp")
-                to_bmp(card.back, back)
+                to_bmp(back_img, back)
 
             try:
                 co = self._connect(printer)

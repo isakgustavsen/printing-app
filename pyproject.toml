@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "evolis-sdk==9.5.0",
     "httpx>=0.29.0",
     "pillow>=13.0.0",
     "platformdirs>=4.16.0",
