@@ -1,0 +1,116 @@
+"""Ties Fiona, card rendering and printing together, and logs every print."""
+
+from __future__ import annotations
+
+import json
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from platformdirs import user_data_dir
+
+from .card import CardTemplate, RenderedCard, render_card
+from .fiona import CardHolder, FionaClient, FionaError, PersonKind, PersonRef
+from .printer import Printer, PrintResult
+
+APP_NAME = "cardprint"
+
+
+def data_dir() -> Path:
+    """Per-user app data folder (e.g. %LOCALAPPDATA%\\cardprint on Windows, ~/Library/Application Support/cardprint on macOS)."""
+    path = Path(user_data_dir(APP_NAME, appauthor=False))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+@dataclass
+class PreparedCard:
+    holder: CardHolder
+    photo: bytes | None
+    card: RenderedCard
+    photo_error: str | None = None
+
+
+@dataclass(frozen=True)
+class PrintLogEntry:
+    at: str
+    kind: str
+    id: str
+    name: str
+    printer: str
+    ok: bool
+    message: str
+
+
+class PrintLog:
+    """Append-only JSON-lines log of print attempts."""
+
+    def __init__(self, path: str | Path | None = None):
+        self.path = Path(path) if path else data_dir() / "print-log.jsonl"
+        self._lock = threading.Lock()
+
+    def add(self, holder: CardHolder, printer: str, result: PrintResult) -> PrintLogEntry:
+        entry = PrintLogEntry(
+            at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            kind=holder.kind.value,
+            id=holder.id,
+            name=holder.name,
+            printer=printer,
+            ok=result.ok,
+            message=result.message,
+        )
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry.__dict__, ensure_ascii=False) + "\n")
+        return entry
+
+    def entries(self) -> list[PrintLogEntry]:
+        if not self.path.exists():
+            return []
+        out = []
+        with self.path.open(encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(PrintLogEntry(**json.loads(line)))
+                except (json.JSONDecodeError, TypeError):
+                    continue  # skip damaged lines rather than failing
+        return out
+
+    def printed(self, kind: PersonKind, id: str) -> list[PrintLogEntry]:
+        """Successful prints for this person, oldest first."""
+        return [e for e in self.entries() if e.ok and e.kind == kind.value and e.id == id]
+
+
+class CardService:
+    def __init__(self, fiona: FionaClient, template: CardTemplate | None = None, log: PrintLog | None = None):
+        self.fiona = fiona
+        self.template = template or CardTemplate()
+        self.log = log or PrintLog()
+
+    def prepare(self, ref: PersonRef | tuple[PersonKind, str]) -> PreparedCard:
+        """Fetch details and photo from Fiona and render the card. A failed photo download is not fatal."""
+        holder = self.fiona.get_card_holder(ref)
+        photo, photo_error = None, None
+        if holder.photo:
+            try:
+                photo = self.fiona.get_photo(holder)
+            except FionaError as e:
+                photo_error = str(e)
+        return PreparedCard(holder, photo, render_card(holder, photo, self.template), photo_error)
+
+    def rerender(self, prepared: PreparedCard) -> PreparedCard:
+        prepared.card = render_card(prepared.holder, prepared.photo, self.template)
+        return prepared
+
+    def print(self, prepared: PreparedCard, printer: Printer, printer_name: str) -> PrintResult:
+        try:
+            result = printer.print_card(printer_name, prepared.card)
+        except Exception as e:  # never lose the log entry because a backend raised
+            result = PrintResult(False, f"Print failed: {e}")
+        self.log.add(prepared.holder, printer_name, result)
+        return result

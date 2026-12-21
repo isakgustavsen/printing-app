@@ -1,0 +1,568 @@
+{
+ "/guestbooks": [
+  {
+   "createdOn": "2017-09-14T13:21:22.3389705+00:00",
+   "updatedOn": "2017-09-24T07:04:10.2515731+00:00",
+   "description": "Gastenboek - 2017",
+   "id": "cf2accb4-0aea-4103-a3f9-f025ee0d5c9f"
+  },
+  {
+   "createdOn": "2015-09-14T13:21:22.3389705+00:00",
+   "updatedOn": "2016-09-24T07:04:10.2515731+00:00",
+   "description": "Gastenboek - 2016",
+   "id": "3b8e5967-e519-401a-9025-16d14c5e82ab"
+  }
+ ],
+ "/guestbook/{guestbookId}": {
+  "accreditationProfiles": [
+   {
+    "description": "Standaard",
+    "id": "aece5db8-8d80-4be2-8a5d-9f885075f10c"
+   }
+  ],
+  "editions": [
+   {
+    "description": "IDFA 2017",
+    "id": "35b3ec3d-9b21-43e0-bcbb-945c032c35b0"
+   },
+   {
+    "description": "IDFA Forum 2017",
+    "id": "60a632b2-1993-4054-81c1-67f028290c54"
+   }
+  ],
+  "badges": [
+   {
+    "description": "Industry badge",
+    "id": "1df3a806-4fb0-4704-a816-efc25e7ada18"
+   },
+   {
+    "description": "Press badge",
+    "id": "da07439f-b79a-4bdc-8cc1-d4a5eb70767e"
+   },
+   {
+    "description": "Festival badge",
+    "id": "f4d78903-6c02-442f-9055-1a4b74f9d5f2"
+   }
+  ],
+  "endsOn": "2017-10-01T00:00:00+02:00",
+  "id": "cf2accb4-0aea-4103-a3f9-f025ee0d5c9f",
+  "isActive": true,
+  "name": "Gastenboek 3po - 2017",
+  "startsOn": "2017-09-14T00:00:00+02:00"
+ },
+ "/guestbook/{guestbookId}/accreditations": [
+  {
+   "createdOn": "2017-10-31T12:13:52.6789034+00:00",
+   "updatedOn": "2017-11-03T09:02:15.2547938+00:00",
+   "description": "Roland van Almere",
+   "id": "801029f7-8810-4033-ba48-b2fc8c91f392"
+  },
+  {
+   "createdOn": "2017-10-24T07:58:11.4543107+00:00",
+   "updatedOn": "2017-10-24T08:16:29.2218814+00:00",
+   "description": "Jan Klaassen",
+   "id": "c687eea4-bf80-4b00-bb7d-dc1954667f6e"
+  },
+  {
+   "createdOn": "2017-10-18T09:07:57.1619213+00:00",
+   "updatedOn": "2017-11-03T09:01:59.3807344+00:00",
+   "description": "Ron Buigbaar",
+   "id": "fd5cab79-60a8-432c-b566-85029ee10515"
+  }
+ ],
+ "/volunteereditions": [
+  {
+   "description": "Volunteers 2018",
+   "id": "d59fb0de-de04-4b29-b958-45e7da896f27"
+  },
+  {
+   "description": "Volunteers 2019",
+   "id": "11712b2b-e1a5-445a-814a-f1cbef06f5a8"
+  }
+ ],
+ "/volunteeredition/{volunteerEditionId}": {
+  "endsOn": "2018-09-10T14:08:46.2327436+02:00",
+  "id": "11712b2b-e1a5-445a-814a-f1cbef06f5a8",
+  "isActive": true,
+  "name": "Vrijwilligers 2019",
+  "startsOn": "2018-09-10T14:08:46.2327436+02:00"
+ },
+ "/volunteeredition/{volunteerEditionId}/volunteers": [
+  {
+   "createdOn": "2018-09-11T09:07:31.9965347+00:00",
+   "updatedOn": "2018-11-27T10:32:13.1278192+00:00",
+   "description": "Joe Cole",
+   "id": "6b21d6ac-8f7b-4d91-a48c-b726052f7e70"
+  }
+ ],
+ "/volunteer/{volunteerId}": {
+  "AssignedPosition": {
+   "Description": "Box office",
+   "Id": "6946c0c6-cfa9-439a-80bb-750b3d944652"
+  },
+  "Badge": {
+   "Description": "Crew",
+   "Id": "5510683d-babd-4a5b-ae61-ec5b2c25f947"
+  },
+  "ExternalAccountId": null,
+  "Extras": [],
+  "HasDriversLicence": false,
+  "Id": "10ebd43e-9f05-4f82-a04b-db3fee781056",
+  "IsWillingToWorkMore": true,
+  "Languages": [],
+  "Person": {
+   "Description": "Farola Sheep",
+   "Id": "6bca9b32-c1b9-4171-987b-8321c614cc1b"
+  },
+  "Remarks": null,
+  "Status": {
+   "Description": "Volunteer",
+   "Id": "431b82d0-571d-4dfe-bb74-2197653356fe"
+  },
+  "VolunteerEdition": {
+   "Description": "Vrijwilligers 2022",
+   "Id": "796efb5a-7956-462b-869e-3f0e769d5c96"
+  },
+  "DietType": null,
+  "DriversLicenseType": null,
+  "ShirtSize": null,
+  "FavoriteImageAttachment": {
+   "Category": 2,
+   "ContentType": null,
+   "CreatedOn": "2022-07-20T14:35:38.2160876+00:00",
+   "Id": "ecbfdbbb-2a8c-4913-b8f0-6a1619507204",
+   "OriginalFileName": "Farola.png",
+   "Password": null,
+   "SerialNumber": 0,
+   "Title": "Farola.png",
+   "Type": {
+    "Description": "Image",
+    "Id": "233d9d0f-4020-43aa-9703-286cb21c6437"
+   },
+   "Value": "UzMBEABmaW9uYS1vbmxpbmUtZGV2NABhdHRhY2htZW50cy84MDQ5ZDc1Ny1hMjI0LTQ1MTUtODE0OC0wYjEwZDNjODZiYjYucG5n"
+  },
+  "QrCodeOnBadge": null,
+  "VoucherCode": null,
+  "CreatedBy": {
+   "Description": "Farola Sheep",
+   "Id": "9bb3e137-9556-40ea-a626-e252b134b289"
+  },
+  "CreatedOn": "2022-02-16T09:48:34.6432178+00:00",
+  "UpdatedBy": {
+   "Description": "Farola Sheep",
+   "Id": "9bb3e137-9556-40ea-a626-e252b134b289"
+  },
+  "UpdatedOn": "2022-07-20T14:35:38.2160876+00:00"
+ },
+ "/accreditation/{accreditationId}": {
+  "Accommodation": null,
+  "AccommodationEndsOn": null,
+  "AccommodationRemarks": null,
+  "AccommodationStartsOn": null,
+  "ArrivalFlightNumber": null,
+  "ArrivalOn": null,
+  "AvailabilityEndsOn": null,
+  "AvailabilityStartsOn": null,
+  "CompanyOnBadge": "testbedrijf",
+  "CostCenter": {
+   "Description": "-",
+   "Id": "134d6ebe-c093-4013-aa13-c3a082c26f4c"
+  },
+  "DepartureFlightNumber": null,
+  "DepartureOn": null,
+  "EmployerCompany": {
+   "Description": "testbedrijf",
+   "Id": "08f09e16-ecf5-4947-9f08-2823561e6ba8"
+  },
+  "ExternalAccountId": null,
+  "FavoriteImageAttachment": {
+   "Category": 2,
+   "ContentType": null,
+   "CreatedOn": "2022-07-20T14:31:50.3879451+00:00",
+   "Id": "7800d889-30f5-4316-87a8-1787dc078ef1",
+   "OriginalFileName": "Farola.png",
+   "Password": null,
+   "SerialNumber": 0,
+   "Title": "Farola.png",
+   "Type": {
+    "Description": "Image",
+    "Id": "233d9d0f-4020-43aa-9703-286cb21c6437"
+   },
+   "Value": "UzMBEABmaW9uYS1vbmxpbmUtZGV2NABhdHRhY2htZW50cy82MzA0YmU3NC0wOWM5LTQyMzgtOGU5OC0yYThlYWYzOTNkODUucG5n"
+  },
+  "Films": [
+   {
+    "FinalRecommendation": {
+     "Key": "Selected",
+     "Translations": [
+      {
+       "Abbreviation": "Sel.",
+       "Language": "nl",
+       "Text": "Geselecteerd"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "en",
+       "Text": "Selected"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "ja",
+       "Text": "Selected"
+      }
+     ]
+    },
+    "Description": "127 Heurs",
+    "Id": "a7a74176-8ed9-4de6-9186-3eb16ee9e45c"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Research",
+     "Translations": [
+      {
+       "Abbreviation": "Res.",
+       "Language": "en",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "nl",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "ja",
+       "Text": "Research"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "6301173a-cb3c-48c1-be34-b18db4d71232"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Selected",
+     "Translations": [
+      {
+       "Abbreviation": "Sel.",
+       "Language": "nl",
+       "Text": "Geselecteerd"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "en",
+       "Text": "Selected"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "ja",
+       "Text": "Selected"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "88507935-b1a3-4f2d-a100-3aee0aab2668"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Selected",
+     "Translations": [
+      {
+       "Abbreviation": "Sel.",
+       "Language": "nl",
+       "Text": "Geselecteerd"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "en",
+       "Text": "Selected"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "ja",
+       "Text": "Selected"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "88507935-b1a3-4f2d-a100-3aee0aab2668"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Research",
+     "Translations": [
+      {
+       "Abbreviation": "Res.",
+       "Language": "en",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "nl",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "ja",
+       "Text": "Research"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "d5b7c03b-2efe-44bf-be65-d817a0626a3f"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Research",
+     "Translations": [
+      {
+       "Abbreviation": "Res.",
+       "Language": "en",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "nl",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "ja",
+       "Text": "Research"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "d5b7c03b-2efe-44bf-be65-d817a0626a3f"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Selected",
+     "Translations": [
+      {
+       "Abbreviation": "Sel.",
+       "Language": "nl",
+       "Text": "Geselecteerd"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "en",
+       "Text": "Selected"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "ja",
+       "Text": "Selected"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "075a8bb7-bb3b-4bd7-8232-63a336d100d7"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Selected",
+     "Translations": [
+      {
+       "Abbreviation": "Sel.",
+       "Language": "nl",
+       "Text": "Geselecteerd"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "en",
+       "Text": "Selected"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "ja",
+       "Text": "Selected"
+      }
+     ]
+    },
+    "Description": "127 Hours",
+    "Id": "075a8bb7-bb3b-4bd7-8232-63a336d100d7"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Selected",
+     "Translations": [
+      {
+       "Abbreviation": "Sel.",
+       "Language": "nl",
+       "Text": "Geselecteerd"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "en",
+       "Text": "Selected"
+      },
+      {
+       "Abbreviation": "Sel.",
+       "Language": "ja",
+       "Text": "Selected"
+      }
+     ]
+    },
+    "Description": "Test de credits",
+    "Id": "7458e510-3e29-4e64-a704-d38a4175d080"
+   },
+   {
+    "FinalRecommendation": {
+     "Key": "Research",
+     "Translations": [
+      {
+       "Abbreviation": "Res.",
+       "Language": "en",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "nl",
+       "Text": "Research"
+      },
+      {
+       "Abbreviation": "Res.",
+       "Language": "ja",
+       "Text": "Research"
+      }
+     ]
+    },
+    "Description": "Test Farola",
+    "Id": "4ee2b217-16af-47e2-86a1-8a53b1921a7e"
+   }
+  ],
+  "Guestbook": {
+   "Description": "Gastenboek 2022",
+   "Id": "fc3caf95-0322-4af8-810e-c2303e1bf369"
+  },
+  "Id": "d77e2d38-59aa-4b02-9780-3f4dc137f879",
+  "InCompanyProfile": false,
+  "InterpreterLanguage": {
+   "Description": "-",
+   "Id": "1473364c-ec98-4006-aac8-b5c3aff36b17"
+  },
+  "InvitedBy": {
+   "Description": "Farola Sheep",
+   "Id": "9bb3e137-9556-40ea-a626-e252b134b289"
+  },
+  "NameOnBadge": "Farola Sheep",
+  "NoPublicationOfContactDetails": true,
+  "Notes": null,
+  "NumberOfNights": 0,
+  "Person": {
+   "Description": "Farola Sheep",
+   "Id": "6bca9b32-c1b9-4171-987b-8321c614cc1b"
+  },
+  "ProfessionOnBadge": null,
+  "Status": {
+   "Description": "Pending",
+   "Id": "88168fcf-9465-493e-9120-e224cdafc070"
+  },
+  "StatusRemarks": null,
+  "TransportMode": {
+   "Description": "-",
+   "Id": "743d1d11-73c5-4b4e-9552-b7259f3d1392"
+  },
+  "TravelRemarks": null,
+  "Type": null,
+  "CreatedBy": {
+   "Description": "Farola Sheep",
+   "Id": "9bb3e137-9556-40ea-a626-e252b134b289"
+  },
+  "CreatedOn": "2022-02-09T15:38:54.9121125+00:00",
+  "UpdatedBy": {
+   "Description": "Farola Sheep",
+   "Id": "9bb3e137-9556-40ea-a626-e252b134b289"
+  },
+  "UpdatedOn": "2022-07-20T14:31:53.8879271+00:00"
+ },
+ "/accreditation/{accreditationId}/badges": [
+  {
+   "GuestbookBadge": {
+    "Description": "Industry badge",
+    "Id": "a66a8769-653e-417b-8890-b8798226178f"
+   },
+   "ProductVariant": {
+    "Description": "Regular",
+    "Id": "60fdc605-77e9-42be-a08b-55280539c9b8"
+   },
+   "Status": {
+    "Description": "Approved",
+    "Id": "e45a518a-4c5b-4317-b29e-6f26fdcd732e"
+   },
+   "Id": "e497ab0a-eddf-479d-a732-4509c1122424",
+   "Code": "UTFNuTv9w3KB0Uzhw6B4NLKeQXUsth0mblSQ0AdTRK4",
+   "VoucherCode": "46BJCKPGJ3",
+   "Edition": null,
+   "BadgeType": null,
+   "FeeType": null
+  },
+  {
+   "GuestbookBadge": {
+    "Description": "Press badge",
+    "Id": "e9fe87c7-2ebe-4a6b-97ff-46b0dffab90e"
+   },
+   "ProductVariant": {
+    "Description": "Accreditation (excl. VAT)",
+    "Id": "3961381d-585a-4c4d-a4d8-1cc74b12736d"
+   },
+   "Status": {
+    "Description": "Approved",
+    "Id": "e45a518a-4c5b-4317-b29e-6f26fdcd732e"
+   },
+   "Id": "0e5e2b37-a92e-4932-bf85-4da71f09cf79",
+   "Code": null,
+   "VoucherCode": null,
+   "Edition": null,
+   "BadgeType": null,
+   "FeeType": null
+  }
+ ],
+ "/person/{personId}": {
+  "id": "91254aa4-5da8-4b7a-94a9-b395ee4a9252",
+  "address": {
+   "address1": "Scheepmakershaven 32c",
+   "address2": null,
+   "city": null,
+   "country": {
+    "description": "Netherlands",
+    "id": "4d4661c4-0fbd-493b-a790-1d6011ac0f46"
+   },
+   "postalCode": null,
+   "state": null
+  },
+  "dateOfBirth": null,
+  "firstName": "Farola",
+  "gender": {
+   "description": "Female",
+   "id": "0b6f3c2e-8d1a-4f5b-9c7e-2a4d6e8f1b3c"
+  },
+  "lastName": "Sheep - heeft nog geen FestivalAccount",
+  "mailingLanguage": "en",
+  "mailToCompanyPerson": null,
+  "nationality": {
+   "description": "-",
+   "id": "f66b3986-f31e-4805-a8db-9fafac590b80"
+  },
+  "noCorrespondence": false,
+  "noCorrespondenceReason": null,
+  "prefix": "",
+  "profession": {
+   "description": "-",
+   "id": "e41b4d2c-637f-4770-b861-1a99898bcde6"
+  },
+  "salutation": {
+   "description": "-",
+   "id": "49015016-8f85-46e9-92c4-0d91290f17f4"
+  },
+  "tags": [],
+  "title": {
+   "description": "Msc",
+   "id": "d90f6ec3-e7d4-4145-af84-047ec722070e"
+  }
+ },
+ "/attachment/{token}": {
+  "accessUrl": "https://fiona-online-dev.s3.eu-central-1.amazonaws.com/attachments/94ac98eb-5acd-41a3-87b3-50055ce58193.png?X-Amz-Expires=518400&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIAKK7FM25UT24UJQ/20171214/eu-central-1/s3/aws4_request&X-Amz-Date=20171214T141459Z&X-Amz-SignedHeaders=host&X-Amz-Signature=59621a57c7f11b494f411f6db4ca48e61dbc1743c1d8a42e7dffd353fb5e6f67"
+ }
+}
