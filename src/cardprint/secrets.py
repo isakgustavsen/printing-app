@@ -62,10 +62,8 @@ def env_file_candidates() -> list[Path]:
     if explicit:
         return [Path(explicit)]
     out = [Path.cwd() / ".env"]
-    if getattr(sys, "frozen", False):  # PyInstaller build: the folder with CardPrint.exe or CardPrint.app
-        exe = Path(sys.executable).resolve()
-        app_bundle = next((p for p in exe.parents if p.suffix == ".app"), None)
-        out.append((app_bundle.parent if app_bundle else exe.parent) / ".env")
+    if getattr(sys, "frozen", False):  # PyInstaller build: the folder with CardPrint.exe
+        out.append(Path(sys.executable).resolve().parent / ".env")
     out.append(Path(user_data_dir("cardprint", appauthor=False)) / ".env")
     return list(dict.fromkeys(out))
 
@@ -264,8 +262,10 @@ class Secrets:
             where = ", ".join(p.name for p in self.providers)
             hint = ""
             if not any(isinstance(p, InfisicalProvider) for p in self.providers):
+                places = "\n".join(f"  {p}" for p in env_file_candidates())
                 hint = (". Infisical is not configured: put INFISICAL_UNIVERSAL_AUTH_CLIENT_ID/_SECRET and "
-                        "INFISICAL_PROJECT_ID in .env (see .env.example) or in the environment")
+                        "INFISICAL_PROJECT_ID in .env (see .env.example) or in the environment.\n"
+                        f"Looked for .env in:\n{places}")
             raise MissingSecret(f"Secret {key} not found (looked in: {where}){hint}")
         return value
 
