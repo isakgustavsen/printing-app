@@ -27,7 +27,7 @@ The app uses the **TIFF 2027** template (`src/cardprint/assets/templates/tiff202
 The **Card** row in the app says which pre-printed card to load. Only the variable parts are printed, in black:
 
 - **front:** in the white box, the name on top (largest), then the title (smallest), then the company (a little larger than the title)
-- **back:** the QR code in the large white box and the same code as text in the small one (see *Codes on the card* below)
+- **back:** the QR code in the large white box and the badge or voucher code as text in the small one (see *Codes on the card* below)
 
 The preview shows the artwork, and **Show only what is printed** shows the exact print output. The app warns if a badge type has no design, or if the code is missing in Fiona.
 
@@ -67,7 +67,7 @@ The Evolis Python SDK (`evolis-sdk`, with the native libevolis for Windows, macO
 
 - **Name search is local.** The xAPI has no search endpoint, so `PeopleIndex` loads the name lists of all active guestbooks (accreditations) and volunteer editions, then searches them in memory. The search ignores accents, matches word prefixes, tolerates typos, and also accepts a pasted id.
 - **Details on id:** `FionaClient.get_card_holder()` calls `/volunteer/{id}`, or `/accreditation/{id}` and `/accreditation/{id}/badges`. It returns a `CardHolder` with name, organisation, role, badge type, codes, edition and photo.
-- **Codes on the card:** for accreditations, the badge on the card (the first approved one) is read again with "Badge on id" (`/accreditation/{id}/badge/{badgeId}`): its `Code` is both the QR code and the code printed under it. If that request fails, the badge list's values are used. Volunteers have no badge record: their `VoucherCode` is used for both. Long codes wrap over several lines in the code box.
+- **Codes on the card:** for accreditations, the badge on the card (the first approved one) is read again with "Badge on id" (`/accreditation/{id}/badge/{badgeId}`): its `Code` is printed in the code box. If that request fails, the badge list's values are used. Volunteers have no badge record: their `VoucherCode` goes in the code box. The **QR code** is `QrCodeOnBadge` for both (accreditations return it too, although the spec documents it only for volunteers). Long codes wrap over several lines in the code box.
 - **Photos:** the `FavoriteImageAttachment` token is exchanged through `/attachment/{token}` for a temporary S3 URL (valid about 15 minutes), then downloaded.
 
 Try it against a real instance (secrets come from env vars or Infisical, see below):
@@ -105,21 +105,25 @@ Give the machine identity read-only (Viewer) access to just the environment and 
 uv run pytest
 ```
 
-## Windows app (distribution)
+## Windows and macOS apps (distribution)
 
-The app ships as a zipped Windows folder with `CardPrint.exe`, built with PyInstaller (`packaging/cardprint.spec`). PyInstaller does not cross-compile, so the Windows build runs on GitHub Actions (`.github/workflows/build.yml`), on every push to `main`, on pull requests, and on demand:
+The app ships as zipped apps for **Windows** (`CardPrint.exe` in a folder) and **macOS** (`CardPrint.app`, separate builds for Apple silicon and Intel; macOS 14 or newer, as required by Qt), built with PyInstaller (`packaging/cardprint.spec`). PyInstaller does not cross-compile, so GitHub Actions (`.github/workflows/build.yml`) builds each on its own OS, on every push to `main`, on pull requests and on demand:
 
-1. installs with uv, runs the tests and builds `dist/CardPrint/`
-2. runs `CardPrint.exe --self-test self-test.json` on the packaged app: template and fonts, a test card, the Evolis SDK and its `evolis.dll`, and the main window
-3. zips the folder with `README.txt` (setup steps for the printing PC, from `packaging/README-windows.txt`) and `.env.example`, and uploads it as the **CardPrint-windows-x64** artifact
+1. installs with uv, runs the tests and builds the app
+2. runs `CardPrint --self-test self-test.json` on the packaged app: template and fonts, a test card, the Evolis SDK and its native library, and the main window
+3. zips the app with `README.txt` (setup steps, from `packaging/README-windows.txt` / `README-macos.txt`) and `.env.example`, and uploads it as the **CardPrint-windows-x64**, **CardPrint-macos-arm64** or **CardPrint-macos-x64** artifact. The Intel build runs on `macos-15-intel`, GitHub's last Intel macOS image (supported until about August 2027)
 
-To publish a release, set `version` in `pyproject.toml`, then push a matching tag (e.g. `v0.2.0`). The workflow attaches the zip to a GitHub release, and fails if the tag and the version differ.
+**Releases:** set `version` in `pyproject.toml`, then push a matching tag (e.g. `v0.2.0`). When all builds pass, the workflow publishes a GitHub release with all three zips. It fails if the tag and the version differ.
 
-On the printing PC, `.env` goes next to `CardPrint.exe` (or in `%LOCALAPPDATA%\cardprint`). It is never included in the build. The app logs to `cardprint.log` in the app data folder, and `CardPrint.exe --self-test report.json` writes a diagnostics report, which shows whether the settings were found but never their values. `CardPrint.exe --version` prints the version.
+On the printing computer, `.env` goes next to `CardPrint.exe` or `CardPrint.app`, or in the app data folder (`%LOCALAPPDATA%\cardprint`, `~/Library/Application Support/cardprint`). It is never included in a build. The app logs to `cardprint.log` in the app data folder. `CardPrint --self-test report.json` writes a diagnostics report, which shows whether the settings were found but never their values, and `--version` prints the version.
 
-The same spec builds a macOS app on a Mac, which is useful to test the packaging:
+The apps are not code-signed. Windows shows "Windows protected your PC" (More info → Run anyway), and macOS blocks the first start (System Settings → Privacy & Security → Open Anyway). The README in each zip explains this. Signing needs a code-signing certificate (Windows) or an Apple Developer account for notarization (macOS).
+
+To build the macOS zips yourself, on any Mac (an Intel build on Apple silicon runs under Rosetta: `softwareupdate --install-rosetta`):
 
 ```sh
-uv run --group build pyinstaller --noconfirm packaging/cardprint.spec
-./dist/CardPrint.app/Contents/MacOS/CardPrint --self-test report.json
+packaging/build-macos.sh x64     # Intel
+packaging/build-macos.sh arm64   # Apple silicon
 ```
+
+Each run builds in its own environment (`.venv-<arch>`, `build-<arch>`, `dist-<arch>`), self-tests the app and writes `CardPrint-<version>-macos-<arch>.zip`, the same as GitHub Actions.

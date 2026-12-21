@@ -140,7 +140,7 @@ class CardHolder:
     badge_type: str | None = None  # Badge (volunteer) / GuestbookBadge (accreditation badge)
     status: str | None = None
     edition: str | None = None  # VolunteerEdition / Guestbook name
-    qr_code: str | None = None  # QrCodeOnBadge (volunteer) / badge Code (accreditation)
+    qr_code: str | None = None  # QrCodeOnBadge (volunteer and accreditation)
     voucher_code: str | None = None
     ref_code: str | None = None  # printed in the code box on the back: badge Code / volunteer VoucherCode
     valid_from: datetime | None = None
@@ -160,10 +160,9 @@ class CardHolder:
             badge_type=_ref_name(data, "Badge"),
             status=_ref_name(data, "Status"),
             edition=_ref_name(data, "VolunteerEdition"),
-            # Volunteers have no badge record: the voucher code is both the QR code and the printed code.
-            qr_code=_get(data, "VoucherCode"),
+            qr_code=_get(data, "QrCodeOnBadge"),
             voucher_code=_get(data, "VoucherCode"),
-            ref_code=_get(data, "VoucherCode"),
+            ref_code=_get(data, "VoucherCode"),  # volunteers have no badge record
             photo=Attachment.parse(_get(data, "FavoriteImageAttachment")),
             raw=data,
         )
@@ -182,9 +181,9 @@ class CardHolder:
             badge_type=primary.badge_type if primary else None,
             status=_ref_name(data, "Status"),
             edition=_ref_name(data, "Guestbook"),
-            qr_code=primary.code if primary else None,
+            qr_code=_get(data, "QrCodeOnBadge"),  # on the accreditation (not in the spec, but returned)
             voucher_code=primary.voucher_code if primary else None,
-            ref_code=primary.code if primary else None,  # the badge code, as in the QR code
+            ref_code=primary.code if primary else None,  # the badge code
             valid_from=_parse_dt(_get(data, "AvailabilityStartsOn")),
             valid_until=_parse_dt(_get(data, "AvailabilityEndsOn")),
             photo=Attachment.parse(_get(data, "FavoriteImageAttachment")),

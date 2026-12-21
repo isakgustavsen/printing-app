@@ -1,4 +1,4 @@
-name: Build Windows app
+name: Build apps
 
 on:
   push:
@@ -8,10 +8,18 @@ on:
   workflow_dispatch:
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    permissions:
-      contents: write  # only used to publish a release for v* tags
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-latest  # Apple silicon
+            target: macos-arm64
+          - os: macos-15-intel  # Intel Macs; GitHub's last Intel image (supported until ~Aug 2027)
+            target: macos-x64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,34 +45,62 @@ jobs:
       - name: Build
         run: uv run --group build pyinstaller --noconfirm packaging/cardprint.spec
 
-      - name: Self-test the packaged app
+      - name: Self-test the packaged app (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $p = Start-Process dist\CardPrint\CardPrint.exe -ArgumentList '--self-test', "$PWD\self-test.json" -Wait -PassThru
           Get-Content self-test.json
           if ($p.ExitCode -ne 0) { throw "Self-test failed (exit code $($p.ExitCode))" }
 
-      - name: Zip
-        id: zip
+      - name: Self-test the packaged app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          status=0
+          dist/CardPrint.app/Contents/MacOS/CardPrint --self-test "$PWD/self-test.json" || status=$?
+          cat self-test.json
+          exit $status
+
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Copy-Item packaging\README-windows.txt dist\CardPrint\README.txt
           Copy-Item .env.example dist\CardPrint\.env.example
           if (Test-Path dist\CardPrint\.env) { throw ".env must never be shipped" }
-          $zip = "CardPrint-${{ steps.version.outputs.version }}-windows-x64.zip"
-          Compress-Archive -Path dist\CardPrint -DestinationPath $zip
-          "zip=$zip" >> $env:GITHUB_OUTPUT
+          Compress-Archive -Path dist\CardPrint -DestinationPath "CardPrint-${{ steps.version.outputs.version }}-${{ matrix.target }}.zip"
+
+      - name: Zip (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p package/CardPrint
+          cp -R dist/CardPrint.app package/CardPrint/
+          cp packaging/README-macos.txt package/CardPrint/README.txt
+          cp .env.example package/CardPrint/.env.example
+          if find package -name .env | grep -q .; then echo "::error::.env must never be shipped"; exit 1; fi
+          ditto -c -k --keepParent package/CardPrint "CardPrint-${{ steps.version.outputs.version }}-${{ matrix.target }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: CardPrint-windows-x64
+          name: CardPrint-${{ matrix.target }}
           path: |
-            ${{ steps.zip.outputs.zip }}
+            CardPrint-*.zip
             self-test.json
 
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: CardPrint-*
+          merge-multiple: true
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "${{ steps.zip.outputs.zip }}" --title "Card printing $GITHUB_REF_NAME" --generate-notes
+        run: |
+          gh release create "$GITHUB_REF_NAME" CardPrint-*.zip --repo "$GITHUB_REPOSITORY" \
+            --title "Card printing $GITHUB_REF_NAME" --generate-notes

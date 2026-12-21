@@ -1,6 +1,6 @@
 [project]
 name = "cardprint"
-version = "0.1.0"
+version = "0.1.1"
 description = "Card printing for Evolis printers with data from Fiona Online"
 readme = "README.md"
 authors = [

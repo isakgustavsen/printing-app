@@ -352,9 +352,11 @@ class MainWindow(QMainWindow):
             warnings.append("No photo in Fiona.")
         elif t.uses_photo and prepared.photo_error:
             warnings.append(f"Photo could not be downloaded: {prepared.photo_error}")
-        if not h.qr_code:
+        if t.show_qr and not h.qr_code:
+            warnings.append("No QR code (QrCodeOnBadge) in Fiona.")
+        if t.back_code_box and not h.ref_code:
             source = "voucher code" if h.kind is PersonKind.VOLUNTEER else "badge code"
-            warnings.append(f"No {source} in Fiona: the back (QR code and code) will be blank.")
+            warnings.append(f"No {source} in Fiona for the code box.")
         if h.kind is PersonKind.ACCREDITATION:
             if not h.badges:
                 warnings.append("No badge on this accreditation in Fiona.")

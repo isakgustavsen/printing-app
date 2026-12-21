@@ -5,6 +5,10 @@ __pycache__/
 .env
 config.local.*
 
-# PyInstaller output
+# PyInstaller output and per-architecture build environments
 /build/
 /dist/
+/build-*/
+/dist-*/
+/.venv-*/
+/CardPrint-*.zip

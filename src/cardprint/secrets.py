@@ -62,8 +62,10 @@ def env_file_candidates() -> list[Path]:
     if explicit:
         return [Path(explicit)]
     out = [Path.cwd() / ".env"]
-    if getattr(sys, "frozen", False):  # PyInstaller build: the folder with CardPrint.exe
-        out.append(Path(sys.executable).resolve().parent / ".env")
+    if getattr(sys, "frozen", False):  # PyInstaller build: the folder with CardPrint.exe or CardPrint.app
+        exe = Path(sys.executable).resolve()
+        app_bundle = next((p for p in exe.parents if p.suffix == ".app"), None)
+        out.append((app_bundle.parent if app_bundle else exe.parent) / ".env")
     out.append(Path(user_data_dir("cardprint", appauthor=False)) / ".env")
     return list(dict.fromkeys(out))
 

@@ -34,3 +34,13 @@ def test_rotation_can_be_set_in_env(monkeypatch, tmp_path):
     monkeypatch.setenv("CARDPRINT_ROTATE_BACK_180", "1")
     t = load_template()
     assert t.rotate_back_180 is True and t.rotate_front_180 is False
+
+
+def test_env_file_next_to_mac_app_bundle(tmp_path, monkeypatch):
+    from cardprint.secrets import env_file_candidates
+
+    exe = tmp_path / "CardPrint.app" / "Contents" / "MacOS" / "CardPrint"
+    monkeypatch.delenv("CARDPRINT_ENV_FILE", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    assert tmp_path.resolve() / ".env" in [Path(p) for p in env_file_candidates()]
