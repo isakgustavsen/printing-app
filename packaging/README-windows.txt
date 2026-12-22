@@ -13,7 +13,8 @@ Setup (once per PC)
    must show up in Windows' Printers & scanners.
 3. Settings: copy ".env.example" to ".env" in this folder (next to
    CardPrint.exe) and fill in the Infisical machine identity:
-   INFISICAL_UNIVERSAL_AUTH_CLIENT_ID, INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
+   INFISICAL_HOST, INFISICAL_UNIVERSAL_AUTH_CLIENT_ID,
+   INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
    and INFISICAL_PROJECT_ID. The app reads the Fiona connection from Infisical.
    Use a machine identity with read-only access; anyone with this file can
    read those secrets.

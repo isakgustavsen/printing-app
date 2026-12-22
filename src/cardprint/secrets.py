@@ -19,8 +19,7 @@ Infisical settings (env vars):
     INFISICAL_PROJECT_ID                    project id (or INFISICAL_PROJECT_SLUG)
     INFISICAL_ENVIRONMENT                   environment slug, default "prod"
     INFISICAL_SECRET_PATH                   folder, default "/"
-    INFISICAL_HOST                          default https://secrets.gustavsen.app
-                                            (our self-hosted Infisical)
+    INFISICAL_HOST                          server URL, e.g. https://infisical.example.com
 """
 
 from __future__ import annotations
@@ -36,9 +35,6 @@ from urllib.parse import quote
 
 import httpx
 from platformdirs import user_data_dir
-
-
-DEFAULT_INFISICAL_HOST = "https://secrets.gustavsen.app"
 
 
 class SecretsError(Exception):
@@ -118,11 +114,11 @@ class EnvProvider:
 class InfisicalSettings:
     client_id: str
     client_secret: str
+    host: str
     project_id: str | None = None
     project_slug: str | None = None
     environment: str = "prod"
     secret_path: str = "/"
-    host: str = DEFAULT_INFISICAL_HOST
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> InfisicalSettings | None:
@@ -134,6 +130,9 @@ class InfisicalSettings:
         project_id, project_slug = env.get("INFISICAL_PROJECT_ID"), env.get("INFISICAL_PROJECT_SLUG")
         if not project_id and not project_slug:
             raise SecretsError("Infisical credentials are set but INFISICAL_PROJECT_ID (or _SLUG) is missing")
+        host = (env.get("INFISICAL_HOST") or "").strip().rstrip("/")
+        if not host:
+            raise SecretsError("Infisical credentials are set but INFISICAL_HOST is missing")
         return cls(
             client_id=cid,
             client_secret=secret,
@@ -141,7 +140,7 @@ class InfisicalSettings:
             project_slug=project_slug or None,
             environment=env.get("INFISICAL_ENVIRONMENT") or "prod",
             secret_path=env.get("INFISICAL_SECRET_PATH") or "/",
-            host=(env.get("INFISICAL_HOST") or DEFAULT_INFISICAL_HOST).rstrip("/"),
+            host=host,
         )
 
 

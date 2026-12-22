@@ -17,6 +17,7 @@ INFISICAL_ENV = {
     "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID": "cid",
     "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET": "csecret",
     "INFISICAL_PROJECT_ID": "proj",
+    "INFISICAL_HOST": "https://infisical.example.com",
 }
 
 
@@ -77,9 +78,14 @@ def test_identity_without_project_is_an_error():
         load_secrets({k: v for k, v in INFISICAL_ENV.items() if k != "INFISICAL_PROJECT_ID"})
 
 
+def test_identity_without_host_is_an_error():
+    with pytest.raises(SecretsError, match="INFISICAL_HOST"):
+        load_secrets({k: v for k, v in INFISICAL_ENV.items() if k != "INFISICAL_HOST"})
+
+
 def test_settings_defaults_and_overrides():
     s = InfisicalSettings.from_env(INFISICAL_ENV)
-    assert (s.environment, s.secret_path, s.host) == ("prod", "/", "https://secrets.gustavsen.app")
+    assert (s.environment, s.secret_path, s.host) == ("prod", "/", "https://infisical.example.com")
     s = InfisicalSettings.from_env(
         {**INFISICAL_ENV, "INFISICAL_ENVIRONMENT": "dev", "INFISICAL_SECRET_PATH": "/cardprint",
          "INFISICAL_HOST": "https://other.example.com/"}
@@ -92,7 +98,7 @@ def test_lookup_request_shape():
     p = provider(fake, INFISICAL_ENVIRONMENT="dev", INFISICAL_SECRET_PATH="/cardprint")
     assert p.get("FIONA_XAPI_KEY") == "from-infisical"
     req = fake.lookups[0]
-    assert req.url.host == "secrets.gustavsen.app"
+    assert req.url.host == "infisical.example.com"
     assert req.url.path == "/api/v3/secrets/raw/FIONA_XAPI_KEY"
     assert req.url.params["workspaceId"] == "proj"
     assert req.url.params["environment"] == "dev"

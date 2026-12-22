@@ -93,7 +93,7 @@ uv run python -m cardprint.fiona show volunteer <id> --photo photo.png
 | `INFISICAL_PROJECT_ID` (or `INFISICAL_PROJECT_SLUG`) | project |
 | `INFISICAL_ENVIRONMENT` | default `prod` |
 | `INFISICAL_SECRET_PATH` | default `/` |
-| `INFISICAL_HOST` | default `https://secrets.gustavsen.app` (our self-hosted Infisical) |
+| `INFISICAL_HOST` | server URL, e.g. `https://infisical.example.com` (required) |
 
 Put these in a `.env` file (copy `.env.example`). The app loads it on startup: `$CARDPRINT_ENV_FILE` if set, otherwise `.env` in the folder you run it from, otherwise `.env` in the app data folder. Variables already set in the environment take precedence.
 
