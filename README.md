@@ -12,7 +12,7 @@ You search for a person by name, check the card preview and press **Print card**
 
 - **Name:** the name field below the preview is editable, and the card updates as you type. This changes only the printed card, not Fiona. An edited name is highlighted, and **Use Fiona name** puts Fiona's name back. The print log records the name that was printed.
 - **Printers:** the list shows Evolis printers found by the Evolis SDK. It always includes **Save to folder**, which writes the exact bitmaps that would be printed, so you can test without a printer.
-- **Warnings:** the app warns before printing when there is no photo, no QR code, or no approved badge. It asks for confirmation if the person already has a printed card. Every print is recorded in `print-log.jsonl` in the app data folder (`%LOCALAPPDATA%\cardprint` on Windows).
+- **Warnings:** the app warns before printing when there is no photo, no QR code, or no approved badge. It asks for confirmation if the person already has a printed card. Every print is recorded in `print-log.jsonl` in the app data folder (`%LOCALAPPDATA%\cardprint` on Windows, `~/Library/Application Support/cardprint` on macOS).
 
 ### Card template
 
@@ -118,16 +118,18 @@ Give the machine identity read-only (Viewer) access to just the environment and 
 uv run pytest
 ```
 
-## Windows app (distribution)
+## Windows and macOS apps (distribution)
 
-The app ships for **Windows only**: a zipped folder with `CardPrint.exe`, built with PyInstaller (`packaging/cardprint.spec`). (It still runs from source on macOS and Linux for development, e.g. with the "Save to folder" printer.) PyInstaller does not cross-compile, so GitHub Actions (`.github/workflows/build.yml`) builds it on Windows, on every push to `main`, on pull requests and on demand:
+The app ships as zipped apps for **Windows** (`CardPrint.exe` in a folder) and **macOS** (`CardPrint.app`, separate builds for Apple silicon and Intel; macOS 15 or newer), built with PyInstaller (`packaging/cardprint.spec`). PyInstaller does not cross-compile, so GitHub Actions (`.github/workflows/build.yml`) builds each on its own OS, on every push to `main`, on pull requests and on demand:
 
 1. installs with uv, runs the tests and builds the app
-2. runs `CardPrint.exe --self-test self-test.json` on the packaged app: template and fonts, a test card, the Evolis SDK and its native library, the main window and the credential store
-3. zips the app folder with `README.txt` (setup steps, from `packaging/README-windows.txt`), and uploads it as the **CardPrint-windows-x64** artifact
+2. runs `CardPrint --self-test self-test.json` on the packaged app: template and fonts, a test card, the Evolis SDK and its native library, the main window and the credential store
+3. zips the app with `README.txt` (setup steps, from `packaging/README-windows.txt` / `README-macos.txt`), and uploads it as the **CardPrint-windows-x64**, **CardPrint-macos-arm64** or **CardPrint-macos-x64** artifact
 
-**Releases:** set `version` in `pyproject.toml`, then push a matching tag (e.g. `v0.2.0`). When the build passes, the workflow publishes a GitHub release with the zip. It fails if the tag and the version differ.
+**Printing from a Mac** needs Evolis' macOS driver, which has not installed on every Mac we tried. Without it, search, preview and **Save to folder** still work. Use Windows for the real print runs unless the printer has been tested on that Mac.
 
-On the printing computer, the operator starts the app and pastes a setup code (see *Setup codes* above). A `.env` next to `CardPrint.exe` or in `%LOCALAPPDATA%\cardprint` still works. Neither is ever included in a build. The app logs to `cardprint.log` in the app data folder. `CardPrint.exe --self-test report.json` writes a diagnostics report, which shows whether the settings were found but never their values, and `--version` prints the version.
+**Releases:** set `version` in `pyproject.toml`, then push a matching tag (e.g. `v0.2.0`). When all builds pass, the workflow publishes a GitHub release with all three zips. It fails if the tag and the version differ.
 
-The app is not code-signed, so Windows shows "Windows protected your PC" the first time (More info → Run anyway). The README in the zip explains this.
+On the printing computer, the operator starts the app and pastes a setup code (see *Setup codes* above). A `.env` next to `CardPrint.exe` (Windows only) or in the app data folder (`%LOCALAPPDATA%\cardprint`, `~/Library/Application Support/cardprint`) also works. Neither is ever included in a build. The app logs to `cardprint.log` in the app data folder. `CardPrint --self-test report.json` writes a diagnostics report, which shows whether the settings were found but never their values, and `--version` prints the version.
+
+The apps are not code-signed. Windows shows "Windows protected your PC" (More info → Run anyway), and macOS blocks the first start (System Settings → Privacy & Security → Open Anyway). After an update, macOS may also ask again for access to the saved setup code. The README in each zip explains this. Avoiding it needs a code-signing certificate (Windows) or an Apple Developer account for signing and notarization (macOS).
