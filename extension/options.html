@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Card printing</title>
+<style>
+  body { font: 14px/1.5 Arial, sans-serif; margin: 16px; min-width: 340px }
+  label { display: block; margin: 10px 0 }
+  small { display: block; margin-left: 22px; color: #555 }
+</style>
+<body>
+  <label><input type="checkbox" id="singleSided"> The printer prints one side at a time
+    <small>Prints the front, asks you to turn the card over, then prints the back.</small></label>
+  <label><input type="checkbox" id="rotateFront"> Turn the front upside down</label>
+  <label><input type="checkbox" id="rotateBack"> Turn the back upside down</label>
+  <small style="margin-left:0">Saved at once, for this computer only.</small>
+  <script src="options.js"></script>
+</body>
+</html>

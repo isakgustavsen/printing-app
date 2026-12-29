@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "TIFF card printing for Fiona",
+  "short_name": "Card printing",
+  "version": "0.1.0",
+  "description": "Adds a Print card button to accreditations in Fiona Online.",
+  "icons": { "128": "icon128.png" },
+  "permissions": ["storage"],
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "content_scripts": [
+    {
+      "matches": ["https://tiff.fiona-app.com/*"],
+      "js": ["qr.js", "card.js", "content.js"],
+      "css": ["content.css"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

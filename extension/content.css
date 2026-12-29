@@ -1,0 +1,8 @@
+/* The same look as the buttons in Fiona's own dialogs (.fiona-dialog .btn-primary). */
+#cardprint { display: flex; align-items: center; gap: 10px; margin: 6px 96px 2px 0 } /* clear of the photo */
+#cardprint-button { padding: 6px 8px; border: 1px solid #80b880; background: #fff; color: #80b880;
+  font-family: inherit; font-weight: normal; text-transform: uppercase }
+#cardprint-button:hover { background: #e5f1e5; color: #000 }
+#cardprint-button:disabled { opacity: .6; cursor: default }
+#cardprint-message { color: #3c763d }
+#cardprint-message.cardprint-error { color: #a94442 }
