@@ -6,7 +6,9 @@ Lookup order for each secret name:
    which injects Infisical secrets as env vars.
 2. **Infisical**, through its REST API with a machine identity (Universal
    Auth). Used when ``INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`` and
-   ``INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`` are set.
+   ``INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`` are set. Otherwise the
+   identity comes from the setup code pasted into the app, which is kept in
+   the operating system's credential store (see ``credentials``).
 
 Before that, ``load_secrets()`` reads a ``.env`` file into the environment
 (see ``load_env_file``), so the Infisical settings can live there. Variables
@@ -47,6 +49,10 @@ class SecretsError(Exception):
 
 class MissingSecret(SecretsError):
     pass
+
+
+class NotConfigured(MissingSecret):
+    """There is no Infisical identity at all: this computer has not been set up."""
 
 
 class SecretProvider(Protocol):
@@ -260,13 +266,15 @@ class Secrets:
         value = self.get(key)
         if value is None:
             where = ", ".join(p.name for p in self.providers)
-            hint = ""
+            hint, error = "", MissingSecret
             if not any(isinstance(p, InfisicalProvider) for p in self.providers):
+                error = NotConfigured
                 places = "\n".join(f"  {p}" for p in env_file_candidates())
-                hint = (". Infisical is not configured: put INFISICAL_UNIVERSAL_AUTH_CLIENT_ID/_SECRET and "
+                hint = (". Infisical is not configured: paste a setup code in the app "
+                        "(Settings > Fiona connection), or put INFISICAL_UNIVERSAL_AUTH_CLIENT_ID/_SECRET and "
                         "INFISICAL_PROJECT_ID in .env (see .env.example) or in the environment.\n"
                         f"Looked for .env in:\n{places}")
-            raise MissingSecret(f"Secret {key} not found (looked in: {where}){hint}")
+            raise error(f"Secret {key} not found (looked in: {where}){hint}")
         return value
 
     def close(self) -> None:
@@ -276,15 +284,32 @@ class Secrets:
                 close()
 
 
+def fiona_in_environment() -> bool:
+    return bool(os.environ.get("FIONA_XAPI_URL") and os.environ.get("FIONA_XAPI_KEY"))
+
+
+def configured_by_environment() -> bool:
+    """Whether the environment or .env decides the connection, so a saved setup code is not used."""
+    return fiona_in_environment() or bool(
+        os.environ.get("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID")
+        and os.environ.get("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET")
+    )
+
+
 def load_secrets(environ: Mapping[str, str] | None = None) -> Secrets:
     """Environment first, then Infisical if a machine identity is configured.
 
-    With the real environment (``environ`` not given), a .env file is loaded first.
+    With the real environment (``environ`` not given), a .env file is loaded first, and
+    the identity saved by the app is used if the environment has none.
     """
     if environ is None:
         load_env_file()
     providers: list[SecretProvider] = [EnvProvider(environ)]
     settings = InfisicalSettings.from_env(environ)
+    if settings is None and environ is None and not fiona_in_environment():
+        from . import credentials
+
+        settings = credentials.load()
     if settings is not None:
         providers.append(InfisicalProvider(settings))
     return Secrets(providers)

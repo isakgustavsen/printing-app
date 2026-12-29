@@ -7,6 +7,7 @@ import os
 import sys
 import traceback
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -35,9 +36,12 @@ from PySide6.QtWidgets import (
 )
 
 from .card import CardTemplate, RenderedCard
+from .connection import connect
+from .dialogs import ConnectionDialog, OptionsDialog
 from .fiona import FionaClient, PeopleIndex, PersonKind, PersonRef
+from .options import Options
 from .printer import FolderPrinter, Printer, PrinterError, PrinterInfo
-from .secrets import load_secrets
+from .secrets import NotConfigured, load_env_file
 from .service import CardService, PreparedCard, PrintLog, data_dir
 
 KIND_LABEL = {PersonKind.VOLUNTEER: "Volunteer", PersonKind.ACCREDITATION: "Accredited"}
@@ -69,7 +73,8 @@ class _Job(QRunnable):
 class Backends:
     """Printer backends: Evolis (if the SDK is available) plus the save-to-folder printer."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, options: Options | None = None):
+        options = options or Options()
         # CARDPRINT_FOLDER_SINGLE_SIDED=1 makes "Save to folder" act like a single-sided printer (two passes).
         self.folder = FolderPrinter(folder, duplex=os.environ.get("CARDPRINT_FOLDER_SINGLE_SIDED") != "1")
         self.evolis: Printer | None = None
@@ -80,7 +85,7 @@ class Backends:
             self.evolis = EvolisPrinter(
                 open_mode=os.environ.get("CARDPRINT_EVOLIS_OPEN_MODE", "AUTO"),
                 ribbon=os.environ.get("CARDPRINT_EVOLIS_RIBBON") or None,
-                manual_input=os.environ.get("CARDPRINT_EVOLIS_MANUAL_INPUT") or "MANUAL",
+                manual_input=options.get("manual_input", "MANUAL"),
             )
         except PrinterError as e:
             self.evolis_error = str(e)
@@ -99,8 +104,11 @@ class Backends:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, service: CardService, backends: Backends, startup_error: str | None = None):
+    def __init__(self, service: CardService, backends: Backends, startup_error: str | None = None,
+                 options: Options | None = None):
         super().__init__()
+        self.options = options or Options()
+        self._people_seq = 0
         self.service = service
         self.backends = backends
         self.index = PeopleIndex()
@@ -235,6 +243,41 @@ class MainWindow(QMainWindow):
         focus_search = QAction("Search", self, shortcut=QKeySequence.Find, triggered=self._focus_search)
         self.addActions([print_action, focus_search])
 
+        settings = self.menuBar().addMenu("Settings")
+        self.connection_action = settings.addAction("Fiona connection…", self.open_connection)
+        self.options_action = settings.addAction("Printer options…", self.open_options)
+
+    # -- settings --
+
+    def open_connection(self) -> None:
+        dialog = ConnectionDialog(self._run, self)
+        if dialog.exec() and dialog.client is not None:
+            # The old client is left open: a request may still be using it.
+            self.service.fiona = dialog.client
+            self.statusBar().showMessage("Connected to Fiona", 10000)
+            self.reload_people()
+
+    def open_options(self) -> None:
+        t, evolis = self.service.template, self.backends.evolis
+        dialog = OptionsDialog(self.options, {
+            "rotate_front_180": t.rotate_front_180,
+            "rotate_back_180": t.rotate_back_180,
+            "manual_duplex": self.service.manual_duplex,
+            "manual_input": getattr(evolis, "manual_input", self.options.get("manual_input", "MANUAL")),
+        }, self)
+        if dialog.exec():
+            self._apply_options()
+
+    def _apply_options(self) -> None:
+        self.service.template = apply_rotation(self.service.template, self.options)
+        self.service.manual_duplex = self.options.get("manual_duplex", True)
+        if self.backends.evolis is not None:
+            self.backends.evolis.manual_input = self.options.get("manual_input", "MANUAL")
+        if self.prepared is not None:
+            self.service.rerender(self.prepared)
+            self._show_card(self.prepared.card)
+        self.refresh_printer_status()
+
     # -- helpers --
 
     def _run(self, fn: Callable[[], Any], done: Callable[[Any], None], failed: Callable[[str], None]) -> None:
@@ -261,9 +304,19 @@ class MainWindow(QMainWindow):
 
     def reload_people(self) -> None:
         self._set_people_status("Loading people from Fiona…")
-        idx = PeopleIndex()
-        self._run(lambda: (idx.refresh(self.service.fiona), idx)[1], self._people_loaded,
-                  lambda e: self._set_people_status(f"Could not load people: {e}", error=True))
+        idx, fiona = PeopleIndex(), self.service.fiona
+        self._people_seq += 1
+        seq = self._people_seq
+
+        def done(loaded: PeopleIndex) -> None:
+            if seq == self._people_seq:  # ignore lists from before a reload or a new connection
+                self._people_loaded(loaded)
+
+        def failed(err: str) -> None:
+            if seq == self._people_seq:
+                self._set_people_status(f"Could not load people: {err}", error=True)
+
+        self._run(lambda: (idx.refresh(fiona), idx)[1], done, failed)
 
     def _people_loaded(self, idx: PeopleIndex) -> None:
         self.index = idx
@@ -487,11 +540,13 @@ class MainWindow(QMainWindow):
         self.print_btn.setEnabled(False)
         self.print_btn.setText("Printing…")
         self.name_edit.setEnabled(False)  # the card must not change while it is being sent
+        self.options_action.setEnabled(False)
 
         def done_ui() -> None:
             self.print_btn.setText("Print card")
             self.print_btn.setEnabled(self.prepared is prepared)
             self.name_edit.setEnabled(self.prepared is not None)
+            self.options_action.setEnabled(True)
             self.refresh_printer_status()
 
         def finish(result) -> None:
@@ -577,21 +632,20 @@ def _side_by_side(front: Image.Image, back: Image.Image | None) -> Image.Image:
 DEFAULT_TEMPLATE = "tiff2027"
 
 
-def load_template() -> CardTemplate:
+def load_template(options: Options | None = None) -> CardTemplate:
     """$CARDPRINT_TEMPLATE, else template.json in the app data folder, else the bundled TIFF 2027 template.
 
-    CARDPRINT_ROTATE_FRONT_180 / CARDPRINT_ROTATE_BACK_180 (1 or 0) override the template, so a
-    side that prints upside down can be fixed in .env on the printing PC.
+    The rotation chosen in Printer options (or CARDPRINT_ROTATE_FRONT_180 / _BACK_180 in .env)
+    overrides the template, so a side that prints upside down can be fixed on the printing PC.
     """
-    from dataclasses import replace
-
     path = os.environ.get("CARDPRINT_TEMPLATE") or str(data_dir() / "template.json")
     t = CardTemplate.load(path) if Path(path).is_file() else CardTemplate.bundled(DEFAULT_TEMPLATE)
-    for side in ("front", "back"):
-        value = os.environ.get(f"CARDPRINT_ROTATE_{side.upper()}_180")
-        if value in ("0", "1"):
-            t = replace(t, **{f"rotate_{side}_180": value == "1"})
-    return t
+    return apply_rotation(t, options or Options())
+
+
+def apply_rotation(t: CardTemplate, options: Options) -> CardTemplate:
+    return replace(t, rotate_front_180=options.get("rotate_front_180", t.rotate_front_180),
+                   rotate_back_180=options.get("rotate_back_180", t.rotate_back_180))
 
 
 def _version() -> str:
@@ -640,29 +694,33 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(_version())
 
     startup_error = None
-    fiona: FionaClient | None = None
+    needs_setup = False
+    load_env_file()  # before the options, which .env can also set
+    options = Options()
     try:
-        secrets = load_secrets()
-        try:
-            fiona = FionaClient(secrets.require("FIONA_XAPI_URL"), secrets.require("FIONA_XAPI_KEY"))
-        finally:
-            secrets.close()
+        fiona = connect()
+    except NotConfigured:
+        needs_setup = True
+        startup_error = "Not connected to Fiona. Choose Settings > Fiona connection and paste your setup code."
+        fiona = FionaClient("https://invalid.local/api", "")
     except Exception as e:
         startup_error = f"Fiona is not configured: {e}"
         fiona = FionaClient("https://invalid.local/api", "")
 
     try:
-        template = load_template()
+        template = load_template(options)
     except Exception as e:
         QMessageBox.warning(None, "Template", f"Could not load card template, using the default.\n{e}")
         template = CardTemplate()
 
     service = CardService(fiona, template, PrintLog(),
-                          manual_duplex=os.environ.get("CARDPRINT_MANUAL_DUPLEX", "1") != "0")
-    window = MainWindow(service, Backends(data_dir() / "printed"), startup_error)
+                          manual_duplex=options.get("manual_duplex", True))
+    window = MainWindow(service, Backends(data_dir() / "printed", options), startup_error, options)
     window.show()
+    if needs_setup:
+        QTimer.singleShot(0, window.open_connection)
     code = app.exec()
-    fiona.close()
+    service.fiona.close()
     return code
 
 

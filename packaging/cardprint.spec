@@ -31,6 +31,7 @@ evolis_binaries = [(str(evolis_dir / "lib" / evolis_lib[0] / evolis_lib[1]), f"e
 datas = (
     collect_data_files("cardprint", excludes=["**/*.py", "**/*.pyc"])  # fonts and card templates
     + copy_metadata("cardprint")  # version shown by --version
+    + copy_metadata("keyring")  # keyring finds its backends through its entry points
 )
 
 from importlib.metadata import version as _pkg_version
@@ -61,7 +62,8 @@ a = Analysis(  # noqa: F821
     pathex=[str(ROOT / "src")],
     binaries=evolis_binaries,
     datas=datas,
-    hiddenimports=["cardprint.selftest", "cardprint.printer.evolis_backend", "evolis"],
+    hiddenimports=["cardprint.selftest", "cardprint.printer.evolis_backend", "evolis",
+                   "keyring.backends.Windows" if sys.platform == "win32" else "keyring.backends.macOS"],
     excludes=["tkinter", "unittest", "pytest", "numpy", "PySide6.QtNetwork", "PySide6.QtQml",
               "PySide6.QtQuick", "PySide6.QtSql", "PySide6.QtTest", "PySide6.QtMultimedia"],
     noarchive=False,

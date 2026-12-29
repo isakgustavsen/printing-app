@@ -2,7 +2,8 @@
 
 Used by CI on the packaged app. It loads the card template and fonts, renders a
 test card, loads the Evolis SDK (and its native library) and lists printers,
-and builds the main window. The report is written as JSON, because a windowed
+builds the main window, and writes and
+reads a dummy value in the credential store. The report is written as JSON, because a windowed
 Windows build has no console; the exit code is 0 when every check passed.
 """
 
@@ -73,21 +74,32 @@ def _checks() -> list[tuple[str, Callable[[], Any]]]:
         return {"qt_platform": app.platformName()}
 
     def settings():
-        # Informational: a fresh install has no .env yet. Reports only whether values exist.
+        # Informational: a fresh install has no setup code yet. Reports only whether values exist.
         import os
 
+        from . import credentials
         from .secrets import InfisicalSettings, env_file_candidates, load_env_file
 
         env_file = load_env_file()
+        try:
+            setup_code_saved = credentials.load() is not None
+        except Exception as e:  # reported by the credential_store check
+            setup_code_saved = f"unknown: {type(e).__name__}"
         return {
             "env_file_searched": [str(p) for p in env_file_candidates()],
             "env_file_loaded": str(env_file) if env_file else None,
             "infisical_configured": InfisicalSettings.from_env() is not None,
+            "setup_code_saved": setup_code_saved,
             "fiona_in_environment": bool(os.environ.get("FIONA_XAPI_URL") and os.environ.get("FIONA_XAPI_KEY")),
         }
 
+    def credential_store():
+        from . import credentials
+
+        return {"backend": credentials.check()}
+
     return [("template", template), ("render", render), ("evolis_sdk", evolis), ("window", window),
-            ("settings", settings)]
+            ("credential_store", credential_store), ("settings", settings)]
 
 
 def run(report_path: str) -> int:

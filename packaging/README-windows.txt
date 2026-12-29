@@ -11,14 +11,16 @@ Setup (once per PC)
 2. Install the Evolis printer driver (Evolis Print Center) for your printer
    model from evolis.com, connect the printer and switch it on. The printer
    must show up in Windows' Printers & scanners.
-3. Settings: copy ".env.example" to ".env" in this folder (next to
-   CardPrint.exe) and fill in the Infisical machine identity:
-   INFISICAL_UNIVERSAL_AUTH_CLIENT_ID, INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
-   and INFISICAL_PROJECT_ID. The app reads the Fiona connection from Infisical.
-   Use a machine identity with read-only access; anyone with this file can
-   read those secrets.
-4. Start CardPrint.exe. The first time, Windows may say "Windows protected your
+3. Start CardPrint.exe. The first time, Windows may say "Windows protected your
    PC" because the app is not code-signed: click "More info", then "Run anyway".
+4. The app asks for a setup code. Paste the code you were given for this
+   computer and press Connect. The app checks the connection and keeps the code
+   in Windows Credential Manager, for your Windows user only.
+   Treat the code like a password and do not reuse it on another computer.
+   To enter a new code later, choose Settings > Fiona connection.
+
+A computer that already has a .env file keeps working. The .env file takes
+precedence: to switch to a setup code, delete .env and restart the app.
 
 Printing
 --------
@@ -26,8 +28,7 @@ Printing
   card to load), then press Print card (Ctrl+P).
 - Before the first real batch, print one card on spare stock and check that the
   text and QR code land in the white boxes on both sides.
-  If a side comes out upside down, add CARDPRINT_ROTATE_FRONT_180=1 or
-  CARDPRINT_ROTATE_BACK_180=1 to .env and restart the app.
+  If a side comes out upside down, change it in Settings > Printer options.
 - Pick "Save to folder" as the printer to test without printing: it saves the
   exact images that would be printed.
 
@@ -40,10 +41,8 @@ The app prints the front, then asks you to turn the card over:
 If the back fails, put the card back in and press Print back again, or give
 up on the card. Only cards with both sides printed count as printed.
 On the first test card, check that the back is the right way up. If it is
-upside down, add CARDPRINT_ROTATE_BACK_180=1 to .env and restart the app
-(CARDPRINT_ROTATE_FRONT_180=1 does the same for the front).
-To take the card from the card feeder instead of manual feed, add
-CARDPRINT_EVOLIS_MANUAL_INPUT=FEEDER to .env.
+upside down, change it in Settings > Printer options. There you can also take
+the card from the card feeder instead of manual feed.
 
 If something goes wrong
 -----------------------
@@ -54,5 +53,5 @@ If something goes wrong
 - Diagnostics: open a Command Prompt in this folder and run
       CardPrint.exe --self-test report.json
   then look at (or send) report.json. It checks the card template, the Evolis
-  SDK, the window and whether the settings were found. It never contains the
-  secret values.
+  SDK, the window, the credential store and whether the settings were found.
+  It never contains the secret values.
