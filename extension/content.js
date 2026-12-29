@@ -27,13 +27,13 @@
         headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" },
       });
     } catch {
-      throw new Error("Could not reach Fiona. Check the connection and try again.");
+      throw new Error("Could not reach Fiona. Check the connection.");
     }
     const html = (response.headers.get("content-type") || "").includes("html"); // the login page
     if (response.status === 401 || response.status === 403 || (response.ok && html)) {
-      throw new Error("Fiona did not give access. Log in again and retry.");
+      throw new Error("Fiona did not give access. Log in again.");
     }
-    if (!response.ok) throw new Error(`Fiona answered with an error (${response.status}). Try again.`);
+    if (!response.ok) throw new Error(`Fiona answered with an error (${response.status}).`);
     return response;
   }
 
@@ -162,9 +162,10 @@
   }
 
   /** Chrome does not say whether anything was printed or the dialog was cancelled, so ask. */
-  async function finish(card) {
+  async function finish(card, onSave) {
     if (card.printed) return ""; // a reprint: the box is already checked
     if (!window.confirm("Did the card print correctly?\n\nOK checks \"Badge printed\" in Fiona.")) return "";
+    onSave();
     try {
       await checkBox();
     } catch (error) {
@@ -175,6 +176,22 @@
 
   // -- button ------------------------------------------------------------------------------------------
 
+  function icon(className, strokeWidth, path) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    const attributes = { class: className, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor",
+      "stroke-width": strokeWidth, "stroke-linejoin": "round", "aria-hidden": "true" };
+    for (const [name, value] of Object.entries(attributes)) svg.setAttribute(name, value);
+    svg.appendChild(document.createElementNS(ns, "path")).setAttribute("d", path);
+    return svg;
+  }
+
+  function span(className) {
+    const node = document.createElement("span");
+    node.className = className;
+    return node;
+  }
+
   function addButton(header) {
     const box = document.createElement("div");
     box.id = "cardprint";
@@ -182,38 +199,62 @@
     button.type = "button";
     button.id = "cardprint-button";
     button.className = "btn"; // the rest of the look is in content.css
+    const label = span("cp-label");
+    const code = span("cp-code");
+    button.append(icon("cp-icon", 1.5, "M4 6V2h8v4M4 12H2V6h12v6h-2M4 9.5h8V14H4z"),
+      icon("cp-spinner", 2, "M8 2a6 6 0 1 1-6 6"), label);
     const message = document.createElement("span");
     message.id = "cardprint-message";
     message.setAttribute("role", "status");
-    const say = (text, isError = false) => {
-      message.textContent = text;
-      message.classList.toggle("cardprint-error", isError);
-    };
     box.append(button, message);
     header.appendChild(box);
 
-    // The label names the pre-printed card to load.
-    const label = (badge) => {
-      const design = Card.designFor(badgeType(badge));
-      button.textContent = design ? `Print card: ${design}` : "Print card";
+    const say = (text, isError = false) => {
+      message.textContent = text;
+      message.classList.toggle("is-error", isError);
     };
-    label(null);
-    api("badges").then((badges) => label(pickBadge(badges))).catch(() => {}); // a click reports errors
+    const ready = (text = "Print card") => {
+      label.textContent = text;
+      button.removeAttribute("aria-busy");
+      button.removeAttribute("aria-disabled");
+    };
+    const busy = (text) => {
+      label.textContent = text;
+      button.setAttribute("aria-busy", "true");
+      button.setAttribute("aria-disabled", "true");
+    };
+    // The pre-printed card to load; left out if there is none for the badge.
+    const showCode = (badge) => {
+      code.textContent = Card.designFor(badgeType(badge)) || "";
+      if (code.textContent) button.append(" ", code); // the space is for screen readers
+      else code.remove();
+    };
+
+    ready();
+    api("badges").then((badges) => showCode(pickBadge(badges))).catch(() => {}); // a click reports errors
 
     button.addEventListener("click", async () => {
-      button.disabled = true;
+      if (button.getAttribute("aria-disabled") === "true") return; // also stops a double-click printing twice
       say("");
+      busy("Preparing…");
+      let card;
       try {
-        const card = await loadCard();
-        label(card.badge);
-        if (!card.name) throw new Error("There is no name to print.");
+        card = await loadCard();
+      } catch (error) {
+        ready("Try again");
+        say(error.message, true);
+        return;
+      }
+      try {
+        showCode(card.badge);
+        if (!card.name) throw new Error("There is no name to print. Fill in the name on the badge.");
         const found = problems(card);
         if (found.length && !window.confirm(`${found.join("\n")}\n\nPrint the card anyway?`)) return;
-        if (await printCard(card)) say(await finish(card));
+        if (await printCard(card)) say(await finish(card, () => busy("Saving…")));
       } catch (error) {
-        say(error.message, true);
+        say(error.message, true); // not "Try again": the card may already be printed
       } finally {
-        button.disabled = false;
+        ready();
       }
     });
   }
