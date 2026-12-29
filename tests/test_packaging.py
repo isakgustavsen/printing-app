@@ -12,9 +12,10 @@ def test_self_test_passes_from_source(tmp_path, monkeypatch):
     code = run(str(report))
     data = json.loads(report.read_text())
     assert code == 0, json.dumps(data, indent=1)
-    assert set(data["checks"]) == {"template", "render", "evolis_sdk", "window", "settings"}
+    assert set(data["checks"]) == {"template", "render", "evolis_sdk", "window", "credential_store", "settings"}
     settings = data["checks"]["settings"]["result"]  # paths and yes/no only, never secret values
-    assert set(settings) == {"env_file_searched", "env_file_loaded", "infisical_configured", "fiona_in_environment"}
+    assert set(settings) == {"env_file_searched", "env_file_loaded", "infisical_configured", "setup_code_saved",
+                             "fiona_in_environment"}
     assert isinstance(settings["infisical_configured"], bool) and isinstance(settings["fiona_in_environment"], bool)
 
 

@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         base, key = secrets.require("FIONA_XAPI_URL"), secrets.require("FIONA_XAPI_KEY")
     except SecretsError as e:
         print(f"error: {e}", file=sys.stderr)
-        print("Set them as env vars, in Infisical, or run via `infisical run -- ...`", file=sys.stderr)
+        print("Set them as env vars or in Infisical, paste a setup code in the app, or run via `infisical run -- ...`", file=sys.stderr)
         return 2
     finally:
         if secrets is not None:
