@@ -2,7 +2,7 @@
 
 Adds a **Print card** button to accreditations in Fiona Online (`tiff.fiona-app.com`). It opens Chrome's print dialog with both sides of the card ready. There is no app, server or key: it uses the operator's own Fiona login. The only thing it changes in Fiona is the "Badge printed" box (see below).
 
-The button names the pre-printed card to load, e.g. **Print card: Industry**.
+The button also names the pre-printed card to load, e.g. **Print card | Industry**. If Fiona's data cannot be fetched, it changes to **Try again** and says why.
 
 ## What is printed
 

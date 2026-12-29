@@ -1,8 +1,27 @@
-/* The same look as the buttons in Fiona's own dialogs (.fiona-dialog .btn-primary). */
-#cardprint { display: flex; align-items: center; gap: 10px; margin: 6px 96px 2px 0 } /* clear of the photo */
-#cardprint-button { padding: 6px 8px; border: 1px solid #80b880; background: #fff; color: #80b880;
-  font-family: inherit; font-weight: normal; text-transform: uppercase }
-#cardprint-button:hover { background: #e5f1e5; color: #000 }
-#cardprint-button:disabled { opacity: .6; cursor: default }
-#cardprint-message { color: #3c763d }
-#cardprint-message.cardprint-error { color: #a94442 }
+/* A solid button in Fiona's dark green, so it stands out from the status boxes below it. */
+#cardprint { display: flex; align-items: center; gap: 12px; min-height: 34px;
+  padding: 6px 96px 8px 0 } /* clear of the photo */
+
+#cardprint #cardprint-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  flex: none; min-width: 158px; height: 34px; margin: 0; padding: 0 12px;
+  border: 1px solid #3c763d; border-radius: 4px; background: #3c763d; color: #fff;
+  font-size: 14px; font-weight: 400; line-height: 20px; text-transform: none; box-shadow: none }
+#cardprint #cardprint-button:hover { background: #2b542c; border-color: #2b542c }
+#cardprint #cardprint-button:active { background: #234524; border-color: #234524 }
+#cardprint #cardprint-button:focus:not(:focus-visible) { outline: none } /* Bootstrap's ring after a mouse click */
+#cardprint #cardprint-button:focus-visible { outline: 2px solid #3c763d; outline-offset: 2px }
+/* aria-disabled, because Fiona fades .btn[disabled] */
+#cardprint #cardprint-button[aria-disabled="true"] { background: #f5f5f5; border-color: #ccc; color: #666;
+  cursor: not-allowed }
+
+#cardprint svg { width: 16px; height: 16px; flex: none }
+#cardprint .cp-code { padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .45) }
+#cardprint [aria-disabled="true"] .cp-code { border-left-color: #ccc }
+#cardprint .cp-spinner, #cardprint [aria-busy="true"] .cp-icon { display: none }
+#cardprint [aria-busy="true"] .cp-spinner { display: block; animation: cp-spin .8s linear infinite }
+
+#cardprint-message { font-size: 14px; font-weight: 400; color: #666 }
+#cardprint-message.is-error { color: #a94442 }
+
+@keyframes cp-spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { #cardprint .cp-spinner { animation: none } }
