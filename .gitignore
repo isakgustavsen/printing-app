@@ -9,3 +9,6 @@ config.local.*
 /build/
 /dist/
 /CardPrint-*.zip
+
+# Browser recordings: contain login cookies and personal data
+*.har
