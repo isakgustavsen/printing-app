@@ -10,7 +10,7 @@ from cardprint.options import OPTIONS, Options
 from cardprint.secrets import InfisicalSettings, NotConfigured, SecretsError, load_secrets
 from cardprint.setup_code import PREFIX, InvalidSetupCode, decode, encode
 
-SETTINGS = InfisicalSettings("cid", "csecret-æ", project_id="proj")
+SETTINGS = InfisicalSettings("cid", "csecret-æ", "https://infisical.example.com", project_id="proj")
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def _code(data):
 
 @pytest.mark.parametrize("settings", [
     SETTINGS,
-    InfisicalSettings("c", "s", project_slug="slug", environment="dev", secret_path="/x", host="https://h.example"),
+    InfisicalSettings("c", "s", "https://h.example", project_slug="slug", environment="dev", secret_path="/x"),
 ])
 def test_code_round_trip(settings):
     code = encode(settings)
@@ -56,7 +56,9 @@ def test_damaged_codes_are_refused_without_echoing_them(damage):
     assert len(code) < 12 or code[11:] not in str(e.value)
 
 
-@pytest.mark.parametrize("data", [[], {"i": "c", "s": "s"}, {"i": "c", "p": "p"}, {"i": 1, "s": "s", "p": "p"},
+@pytest.mark.parametrize("data", [[], {"i": "c", "s": "s", "p": "p"}, {"i": "c", "s": "s", "h": "https://h"},
+                                  {"i": "c", "p": "p", "h": "https://h"},
+                                  {"i": 1, "s": "s", "p": "p", "h": "https://h"},
                                   {"i": "c", "s": "s", "p": "p", "h": "http://plain.example"}])
 def test_codes_with_bad_contents_are_refused(data):
     with pytest.raises(InvalidSetupCode):
@@ -66,11 +68,11 @@ def test_codes_with_bad_contents_are_refused(data):
 def test_command_prints_only_the_code_on_stdout(no_env, monkeypatch, capsys):
     import io
 
-    monkeypatch.setattr("sys.stdin", io.StringIO("cid\nproj\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("https://h.example\ncid\nproj\n"))
     monkeypatch.setattr("getpass.getpass", lambda prompt: "new-secret")
     assert setup_code.main() == 0
     out = capsys.readouterr()
-    assert decode(out.out.strip()) == InfisicalSettings("cid", "new-secret", project_id="proj")
+    assert decode(out.out.strip()) == InfisicalSettings("cid", "new-secret", "https://h.example", project_id="proj")
     assert "new-secret" not in out.err
 
 
@@ -89,6 +91,7 @@ def test_environment_wins_over_saved_code(no_env, monkeypatch):
     for key, value in {"CLIENT_ID": "env", "CLIENT_SECRET": "env"}.items():
         monkeypatch.setitem(os.environ, f"INFISICAL_UNIVERSAL_AUTH_{key}", value)
     monkeypatch.setitem(os.environ, "INFISICAL_PROJECT_ID", "env")
+    monkeypatch.setitem(os.environ, "INFISICAL_HOST", "https://env.example")
     assert load_secrets().providers[1].settings.client_id == "env"
 
 

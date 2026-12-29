@@ -20,14 +20,14 @@ import os
 import sys
 import zlib
 
-from .secrets import DEFAULT_INFISICAL_HOST, InfisicalSettings, SecretsError, load_env_file
+from .secrets import InfisicalSettings, SecretsError, load_env_file
 
 PREFIX = "CARDPRINT1-"
 
 # JSON key -> InfisicalSettings field. Defaults are left out to keep codes short.
 _FIELDS = {"i": "client_id", "s": "client_secret", "p": "project_id", "g": "project_slug",
            "e": "environment", "f": "secret_path", "h": "host"}
-_DEFAULTS = {"environment": "prod", "secret_path": "/", "host": DEFAULT_INFISICAL_HOST}
+_DEFAULTS = {"environment": "prod", "secret_path": "/"}
 
 
 class InvalidSetupCode(SecretsError):
@@ -64,7 +64,7 @@ def decode(code: str) -> InfisicalSettings:
             raise ValueError("types")
     except (ValueError, binascii.Error, TypeError, AttributeError):
         raise InvalidSetupCode("The setup code is incomplete or damaged. Copy the whole code and try again.") from None
-    if not fields.get("client_id") or not fields.get("client_secret") or not (
+    if not fields.get("host") or not fields.get("client_id") or not fields.get("client_secret") or not (
         fields.get("project_id") or fields.get("project_slug")
     ):
         raise InvalidSetupCode("The setup code has missing settings. Ask for a new one.")
@@ -84,6 +84,7 @@ def main() -> int:
         return sys.stdin.readline().strip() or default
 
     env = dict(os.environ)
+    env["INFISICAL_HOST"] = ask("Infisical server URL", "INFISICAL_HOST")
     env["INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"] = ask("Client ID", "INFISICAL_UNIVERSAL_AUTH_CLIENT_ID")
     # Never defaults to the secret in .env: each computer should get its own, so it can be revoked alone.
     env["INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"] = getpass.getpass(

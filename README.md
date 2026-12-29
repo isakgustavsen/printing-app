@@ -93,16 +93,16 @@ uv run python -m cardprint.fiona show volunteer <id> --photo photo.png
 | `INFISICAL_PROJECT_ID` (or `INFISICAL_PROJECT_SLUG`) | project |
 | `INFISICAL_ENVIRONMENT` | default `prod` |
 | `INFISICAL_SECRET_PATH` | default `/` |
-| `INFISICAL_HOST` | default `https://secrets.gustavsen.app` (our self-hosted Infisical) |
+| `INFISICAL_HOST` | server URL, e.g. `https://infisical.example.com` (required) |
 
 For development, put these in a `.env` file (copy `.env.example`). The app loads it on startup: `$CARDPRINT_ENV_FILE` if set, otherwise `.env` in the folder you run it from, otherwise `.env` in the app data folder. Variables already set in the environment take precedence.
 
 ### Setup codes (printing computers)
 
-A printing computer needs no `.env`. When nothing is configured, the app asks for a **setup code**, which holds the machine identity as one string. It checks the code against Infisical and Fiona, then saves it in the operating system's credential store (Windows Credential Manager, or the Keychain on macOS). **Settings > Fiona connection** replaces it later.
+A printing computer needs no `.env`. When nothing is configured, the app asks for a **setup code**, which holds the Infisical server and machine identity as one string. It checks the code against Infisical and Fiona, then saves it in the operating system's credential store (Windows Credential Manager, or the Keychain on macOS). **Settings > Fiona connection** replaces it later.
 
 1. In Infisical, create a new client secret on the machine identity for each computer, named after it. A lost computer can then be revoked without affecting the others.
-2. Make the code. This asks for the client id, the client secret and the project id:
+2. Make the code. This asks for the Infisical server URL, the client id, the client secret and the project id:
    ```sh
    uv run python -m cardprint.setup_code
    ```
